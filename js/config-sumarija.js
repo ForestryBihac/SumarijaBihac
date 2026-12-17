@@ -27,16 +27,28 @@
     // ---- 2. BACKEND ----
     // URL Google Apps Script Web App-a (Deploy → New deployment → Web app).
     // Mijenja se pri svakom NOVOM deploymentu backenda.
-    var API_URL = '';   // TODO: URL Apps Script Web App-a za Bihać (Deploy → Web app)
+    var API_URL = 'https://script.google.com/macros/s/AKfycbyRKErx0Gq6wSUAy3Sr6Dtu0j0PCRLygIq4oz9bexSqe99LEbXHCSrRBhwuzhaZ5MG2QA/exec';
 
     // ---- 3. GOSPODARSKE JEDINICE ----
     // Nazivi se MORAJU tačno poklapati sa property "gj" u data/odjeli.geojson,
     // inače se sječa ne poveže sa poligonom na mapi.
-    var GJ_LIST = [];   // TODO: nazivi gospodarskih jedinica (isti kao 'gj' u data/odjeli.geojson)
+    var GJ_LIST = ['Plješevica', 'Hrgar', 'Risovac Bihać', 'Risovac Krupa', 'Uilica', 'Osječenica Kulen Vakuf'];
     var GJ_COLOR = {
+        'Plješevica': '#0e7490',
+        'Hrgar': '#15803d',
+        'Risovac Bihać': '#1d4ed8',
+        'Risovac Krupa': '#7c2d12',
+        'Uilica': '#a21caf',
+        'Osječenica Kulen Vakuf': '#b45309',
         'Slučajni užici': '#7c3aed'
     };
     var GJ_BG = {
+        'Plješevica': '#ecfeff',
+        'Hrgar': '#f0fdf4',
+        'Risovac Bihać': '#eff6ff',
+        'Risovac Krupa': '#fff7ed',
+        'Uilica': '#fdf4ff',
+        'Osječenica Kulen Vakuf': '#fffbeb',
         'Slučajni užici': '#f5f3ff'
     };
 
@@ -86,7 +98,15 @@
         };
     });
 
+    // Firestore projekat za 'Stanje dispozicija' (prazno = modul isključen).
+    var DISPOZICIJE_PROJECT = '';
+
+    // Kome se prikazuje nova početna: ['*'] = svima, ili lista punih imena korisnika.
+    var POCETNA_V2_KORISNICI = ['*'];
+
     window.SUMARIJA_CONFIG = {
+        POCETNA_V2_KORISNICI: POCETNA_V2_KORISNICI,
+        DISPOZICIJE_PROJECT: DISPOZICIJE_PROJECT,
         NAZIV_PUNI: NAZIV_PUNI,
         NAZIV_KRATKI: NAZIV_KRATKI,
         LOKACIJA: LOKACIJA,

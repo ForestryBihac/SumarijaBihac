@@ -2032,7 +2032,7 @@
             <div style="text-align: center; margin-bottom: 24px;">
                 <img src="logo-zuti.png" alt="ŠPD Unsko-Sanske Šume Logo" style="width: 180px; height: auto; margin-bottom: 16px;">
                 <h3 class="text-outline-firma" style="font-size: 16px; margin-bottom: 4px; letter-spacing: 0.5px;">ŠPD "UNSKO-SANSKE ŠUME"</h3>
-                <h4 style="font-size: 14px; font-weight: 600; color: #4b5563; margin-bottom: 8px;">BOSANSKA KRUPA</h4>
+                <h4 style="font-size: 14px; font-weight: 600; color: #4b5563; margin-bottom: 8px;">BIHAĆ</h4>
             </div>
 
             <h2>Šumarija</h2>
@@ -2061,8 +2061,8 @@
             <div class="header-content">
                 <div class="header-left">
                     <div class="header-title">
-                        <p class="text-outline-firma" style="font-size: 20px; margin-bottom: 4px; letter-spacing: 0.5px;">ŠPD "UNSKO-SANSKE ŠUME" D.O.O. BOS.KRUPA</p>
-                        <h1>Pogon gospodarenja Bos. Krupa</h1>
+                        <p class="text-outline-firma" style="font-size: 20px; margin-bottom: 4px; letter-spacing: 0.5px;">ŠPD "UNSKO-SANSKE ŠUME" D.O.O. BIHAĆ</p>
+                        <h1>Šumarija Bihać</h1>
                         <p>Evidencija sječe i otpreme</p>
                     </div>
                 </div>
@@ -2098,7 +2098,7 @@
             <div class="loading-text">Učitavam podatke...</div>
         </div>
         
-        <!-- DASHBOARD CONTENT (Šumarija Krupa) -->
+        <!-- DASHBOARD CONTENT (Šumarija Bihać) -->
         <div id="dashboard-content" class="container hidden">
             <!-- Summary Cards -->
             <div class="summary-cards" id="summary-cards"></div>
@@ -5157,7 +5157,7 @@
             } else if (userType === 'operativa') {
                 // OPERATIVA korisnik vidi samo analytics dashboards
                 tabsMenu.innerHTML = `
-                    <button class="tab active" onclick="switchTab('dashboard')">🌲 Šumarija Krupa</button>
+                    <button class="tab active" onclick="switchTab('dashboard')">🌲 Šumarija Bihać</button>
                     <button class="tab" onclick="switchTab('operativa')">📊 Operativa & Analiza</button>
                     <button class="tab" onclick="switchTab('kupci')">📦 Kupci</button>
                     <button class="tab" onclick="switchTab('mjesecni-sortimenti')">📅 Mjesečni pregled</button>
@@ -5175,7 +5175,7 @@
             } else if (userType === 'admin') {
                 // Admin korisnici - bez OPERATIVA tab-a (admin se loguje kao OPERATIVA tip ako želi vidjeti operativa podatke)
                 tabsMenu.innerHTML = `
-                    <button class="tab active" onclick="switchTab('dashboard')">🌲 Šumarija Krupa</button>
+                    <button class="tab active" onclick="switchTab('dashboard')">🌲 Šumarija Bihać</button>
                     <button class="tab" onclick="switchTab('stanje-odjela-admin')">📦 Stanje odjela</button>
                     <button class="tab" onclick="switchTab('mjesecni-sortimenti')">📅 Sječa/otprema po mjesecima</button>
                     <button class="tab" onclick="switchTab('primaci')">👷 Prikaz sječe</button>

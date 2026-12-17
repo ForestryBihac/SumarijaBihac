@@ -1,8 +1,11 @@
-        // VERSION INFO — od v2.0 format je major.minor (npr. 2.0, 2.1, 2.2, ...),
-        // izvor istine je fajl VERSION u root-u repozitorija. Ručno se povećava
-        // (minor+1) uz SVAKI novi commit (ne samo pri merge-u u main) — nema CI
-        // koraka, ovo se ažurira direktno u istom commit-u koji nosi stvarnu izmjenu.
-        const APP_VERSION = '2.149';
+        // VERSION INFO — službeno verzioniranje počinje od 2.0 (raniji brojevi do 2.150 bili su razvojne oznake).
+        // Format: major.minor[.patch] (2.0, 2.1, 2.2 ... 3.0; hitna ispravka 2.1.1).
+        // Izvor istine je fajl VERSION u root-u repozitorija; klijenti ga porede sa APP_VERSION
+        // ("različito" = dostupna nova verzija). Povećava se SAMO skriptom
+        // scripts/bump-version.sh [minor|major|patch|<verzija>] koja ažurira VERSION, ovu konstantu i
+        // ?v=<verzija> uz svaki JS/CSS u index.html (cache-busting). Pravila: minor = novi prikaz/funkcija
+        // ili veća izmjena, major = veliki skok, patch = sitna ispravka. Opis ide u CHANGELOG.md.
+        const APP_VERSION = '2.34';
         const BUILD_COMMIT = 'pending';
         window.APP_VERSION = APP_VERSION; // dostupno za prikaz u meniju pored "Odjavi se"
 
@@ -1774,7 +1777,7 @@ try {
                 // Registruj vlasnika keša + offline snapshot (za sesije nastale
                 // prije uvođenja offline prijave — inače bi im nedostajali)
                 try {
-                    localStorage.setItem('sumarija_cache_owner', parsedUser.username || '');
+                    localStorage.setItem('sumarija_cache_owner', typeof _cacheOwnerKey === 'function' ? _cacheOwnerKey(parsedUser.username, parsedUser.type) : (parsedUser.username || ''));
                     if (!localStorage.getItem('sumarija_offline_auth')) {
                         localStorage.setItem('sumarija_offline_auth', JSON.stringify({
                             username: parsedUser.username, pass: savedPass, user: parsedUser
@@ -1962,6 +1965,19 @@ try {
             if (!d) return 9999;
             const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
             return Math.round((start(new Date()) - start(d)) / 86400000);
+        }
+
+        // UKUPNO red (tfoot) za trenutno vidljive redove tabele odjela (poštuje filter i pretragu)
+        function odjeliFoot(bodyId, footId) {
+            const body = document.getElementById(bodyId), foot = document.getElementById(footId);
+            if (!body || !foot) return;
+            let n = 0, sj = 0, ot = 0, za = 0;
+            Array.from(body.rows).forEach(tr => {
+                if (tr.style.display === 'none' || tr.dataset.sjeca === undefined) return;
+                n++; sj += parseFloat(tr.dataset.sjeca) || 0; ot += parseFloat(tr.dataset.otprema) || 0; za += parseFloat(tr.dataset.zaliha) || 0;
+            });
+            const f = v => v.toFixed(2);
+            foot.innerHTML = n ? `<tr class="sum-row"><td class="ot-first">UKUPNO (${n})</td><td class="num">${f(sj)}</td><td class="num">${f(ot)}</td><td class="num">${f(za)}</td><td class="od-hide-sm"></td><td class="od-hide-sm"></td><td class="od-hide-sm"></td><td></td></tr>` : '';
         }
 
         let dashOdjeliFilter = ''; // '' | 'aktivni' (≤10 d) | '60' (≤60 d)
@@ -2181,36 +2197,26 @@ try {
                     const ostaloSjeca = dinamika - sjeca;
                     const ostaloOtprema = dinamika - otprema;
 
-                    // Format prikaza: npr. "-1345 m³" ako je ostalo, "+123 m³" ako je prekoračeno
+                    // Format prikaza: "−1345 m³" ako je ostalo do dinamike, "+123 m³" ako je prekoračeno
                     const formatOstalo = (ostalo) => {
-                        if (ostalo > 0) {
-                            return `<span style="color: #dc2626;">−${ostalo.toFixed(0)} m³</span>`;
-                        } else if (ostalo < 0) {
-                            return `<span style="color: #059669;">+${Math.abs(ostalo).toFixed(0)} m³</span>`;
-                        }
-                        return `<span style="color: #059669;">✓ 0 m³</span>`;
+                        if (ostalo > 0) return `<span class="dm-def">−${ostalo.toFixed(0)} m³</span>`;
+                        if (ostalo < 0) return `<span class="dm-sur">+${Math.abs(ostalo).toFixed(0)} m³</span>`;
+                        return `<span class="dm-sur">✓ 0 m³</span>`;
                     };
+                    const dinCell = (progress, ostalo, cls) => `<td data-sort="${(m.dinamika != null && !isNaN(m.dinamika)) ? m.dinamika : 0}">
+                        <div class="dm-din"><b>${(m.dinamika != null && !isNaN(m.dinamika)) ? m.dinamika.toFixed(2) : '0.00'}</b>
+                        <small>${formatOstalo(ostalo)} · ${progress}%</small>
+                        <div class="od-real-bar"><span class="${cls}" style="width:${Math.min(progress, 100)}%"></span></div></div></td>`;
+                    const nz = v => (v != null && !isNaN(v)) ? v.toFixed(2) : '0.00';
 
                     return `
-                        <tr${isCurrentMonth ? ' class="current-month-row"' : ''}>
-                            <td>${m.mjesec || '-'}</td>
-                            <td class="number green" style="min-width: 120px; font-size: 15px;">${(m.sjeca != null && !isNaN(m.sjeca)) ? m.sjeca.toFixed(2) : '0.00'}</td>
-                            <td class="number blue" style="min-width: 120px; font-size: 15px;">${(m.otprema != null && !isNaN(m.otprema)) ? m.otprema.toFixed(2) : '0.00'}</td>
-                            <td class="number">${(m.stanje != null && !isNaN(m.stanje)) ? m.stanje.toFixed(2) : '0.00'}</td>
-                            <td class="number">
-                                ${(m.dinamika != null && !isNaN(m.dinamika)) ? m.dinamika.toFixed(2) : '0.00'}
-                                <div class="table-progress-bar">
-                                    <div class="table-progress-fill" style="width: ${Math.min(progressSjeca, 100)}%; background: #059669;"></div>
-                                </div>
-                                <small style="color: #4b5563;">${formatOstalo(ostaloSjeca)} ; ${progressSjeca}%</small>
-                            </td>
-                            <td class="number">
-                                ${(m.dinamika != null && !isNaN(m.dinamika)) ? m.dinamika.toFixed(2) : '0.00'}
-                                <div class="table-progress-bar">
-                                    <div class="table-progress-fill" style="width: ${Math.min(progressOtprema, 100)}%; background: #2563eb;"></div>
-                                </div>
-                                <small style="color: #4b5563;">${formatOstalo(ostaloOtprema)} ; ${progressOtprema}%</small>
-                            </td>
+                        <tr${isCurrentMonth ? ' class="current-month-row dm-cur"' : ''}>
+                            <td class="ot-first">${isCurrentMonth ? '▶ ' : ''}${m.mjesec || '-'}</td>
+                            <td class="num dm-sj">${nz(m.sjeca)}</td>
+                            <td class="num dm-ot">${nz(m.otprema)}</td>
+                            <td class="num${m.stanje < 0 ? ' neg' : ''}">${nz(m.stanje)}</td>
+                            ${dinCell(progressSjeca, ostaloSjeca, 'dm-b-sj')}
+                            ${dinCell(progressOtprema, ostaloOtprema, 'dm-b-ot')}
                         </tr>
                     `;
                 }).join('');
@@ -2226,35 +2232,23 @@ try {
 
                 // Format prikaza za UKUPNO
                 const formatOstaloUkupno = (ostalo) => {
-                    if (ostalo > 0) {
-                        return `<span style="color: #dc2626;">−${ostalo.toFixed(0)} m³</span>`;
-                    } else if (ostalo < 0) {
-                        return `<span style="color: #059669;">+${Math.abs(ostalo).toFixed(0)} m³</span>`;
-                    }
-                    return `<span style="color: #059669;">✓ 0 m³</span>`;
+                    if (ostalo > 0) return `<span class="dm-def">−${ostalo.toFixed(0)} m³</span>`;
+                    if (ostalo < 0) return `<span class="dm-sur">+${Math.abs(ostalo).toFixed(0)} m³</span>`;
+                    return `<span class="dm-sur">✓ 0 m³</span>`;
                 };
 
-                // Render UKUPNO row in tfoot
+                // UKUPNO red (tfoot): dinamika do tekućeg mjeseca
+                const ukDin = (din, progress, ostalo) => `<td><div class="dm-din"><b>${din.toFixed(2)}</b>
+                        <small>${formatOstaloUkupno(ostalo)} · ${progress}%</small>
+                        <div class="od-real-bar"><span style="width:${Math.min(progress, 100)}%"></span></div></div></td>`;
                 const tfootHTML = `
-                    <tr class="ukupno-row">
-                        <td style="font-weight: 800; text-transform: uppercase; text-align: center;">UKUPNO</td>
-                        <td class="number" style="min-width: 120px; font-size: 15px;">${totalSjeca.toFixed(2)}</td>
-                        <td class="number" style="min-width: 120px; font-size: 15px;">${totalOtprema.toFixed(2)}</td>
-                        <td class="number" style="font-size: 15px;">${totalZaliha.toFixed(2)}</td>
-                        <td class="number">
-                            ${ytdDinamikaSjeca.toFixed(2)}
-                            <div class="table-progress-bar">
-                                <div class="table-progress-fill" style="width: ${Math.min(ukupnoProgressSjeca, 100)}%;"></div>
-                            </div>
-                            <small>${formatOstaloUkupno(ukupnoOstaloSjeca)} ; ${ukupnoProgressSjeca}%</small>
-                        </td>
-                        <td class="number">
-                            ${ytdDinamikaOtprema.toFixed(2)}
-                            <div class="table-progress-bar">
-                                <div class="table-progress-fill" style="width: ${Math.min(ukupnoProgressOtprema, 100)}%;"></div>
-                            </div>
-                            <small>${formatOstaloUkupno(ukupnoOstaloOtprema)} ; ${ukupnoProgressOtprema}%</small>
-                        </td>
+                    <tr class="sum-row">
+                        <td class="ot-first">UKUPNO</td>
+                        <td class="num">${totalSjeca.toFixed(2)}</td>
+                        <td class="num">${totalOtprema.toFixed(2)}</td>
+                        <td class="num">${totalZaliha.toFixed(2)}</td>
+                        ${ukDin(ytdDinamikaSjeca, ukupnoProgressSjeca, ukupnoOstaloSjeca)}
+                        ${ukDin(ytdDinamikaOtprema, ukupnoProgressOtprema, ukupnoOstaloOtprema)}
                     </tr>
                 `;
                 document.getElementById('dashboard-monthly-tfoot').innerHTML = tfootHTML;
@@ -2290,7 +2284,7 @@ try {
                         const radilisteSet = [...new Set(odjeliData.odjeli.map(o => (o && o.radiliste) || '').filter(r => r))];
                         const radilisteColorMap = {};
                         radilisteSet.forEach((r, idx) => {
-                            radilisteColorMap[r] = 'radiliste-' + ((idx % 10) + 1);
+                            radilisteColorMap[r] = 'od-c' + ((idx % 10) + 1);
                         });
 
                         // Helper function for realizacija heatmap class
@@ -2303,73 +2297,34 @@ try {
                             return 'real-0-50';
                         };
 
-                        // Deterministic hash function for izvođač colors
-                        const hashString = (str) => {
-                            let hash = 0;
-                            for (let i = 0; i < str.length; i++) {
-                                const char = str.charCodeAt(i);
-                                hash = ((hash << 5) - hash) + char;
-                                hash = hash & hash;
-                            }
-                            return Math.abs(hash);
-                        };
-
-                        // Build izvođač to color mapping (deterministic via hash)
-                        const izvodjacSet = [...new Set(odjeliData.odjeli.map(o => (o && o.izvođač) || '').filter(i => i))];
-                        const izvodjacColorMap = {};
-                        izvodjacSet.forEach(izv => {
-                            const hash = hashString(izv);
-                            const hue = hash % 360;
-                            const saturation = 35 + (hash % 25); // 35-60%
-                            const lightness = 75 + (hash % 15); // 75-90%
-                            izvodjacColorMap[izv] = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
-                        });
-
-                        // Month color palette for "Zadnja Sječa" column
-                        const mjesecBoje = {
-                            1:  { bg: '#dbeafe', color: '#1e40af' },  // Jan - plava
-                            2:  { bg: '#e0e7ff', color: '#3730a3' },  // Feb - indigo
-                            3:  { bg: '#d1fae5', color: '#065f46' },  // Mar - zelena
-                            4:  { bg: '#ccfbf1', color: '#0f766e' },  // Apr - teal
-                            5:  { bg: '#fef9c3', color: '#854d0e' },  // Maj - žuta
-                            6:  { bg: '#ffedd5', color: '#9a3412' },  // Jun - narandžasta
-                            7:  { bg: '#fee2e2', color: '#991b1b' },  // Jul - crvena
-                            8:  { bg: '#fce7f3', color: '#9d174d' },  // Aug - roza
-                            9:  { bg: '#f3e8ff', color: '#6b21a8' },  // Sep - ljubičasta
-                            10: { bg: '#fef3c7', color: '#92400e' },  // Okt - amber
-                            11: { bg: '#ecfccb', color: '#3f6212' },  // Nov - lime
-                            12: { bg: '#e0f2fe', color: '#075985' }   // Dec - sky
-                        };
-
-                        const getSjecaMonthStyle = (datumStr) => {
-                            if (!datumStr || datumStr === '-') return '';
-                            const parts = datumStr.split('.');
-                            if (parts.length < 2) return '';
-                            const month = parseInt(parts[1], 10);
-                            const m = mjesecBoje[month];
-                            if (!m) return '';
-                            return `background-color: ${m.bg}; color: ${m.color}; font-weight: 600; border-radius: 4px; padding: 4px 8px;`;
-                        };
+                        // Zadnja sječa: relativno ("prije 3 d") + datum; tačka = svježina (≤10 d aktivno, ≤60 nedavno)
+                        const relDana = d => d <= 0 ? 'danas' : d === 1 ? 'jučer' : 'prije ' + d + ' d';
+                        const dmyKratko = str => { const p = String(str || '').split('.'); return p.length >= 2 ? p[0].padStart(2, '0') + '.' + p[1].padStart(2, '0') + '.' : ''; };
+                        const sortDatum = str => { const d = parseDatumDDMMYYYY(str); return d ? d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate() : 0; };
+                        const f2 = v => (v != null && !isNaN(v)) ? v.toFixed(2) : '0.00';
 
                         const renderOdjelRow = (o, vrsta) => {
                             if (!o) return '';
-                            const radilisteClass = radilisteColorMap[o.radiliste] || '';
-                            const realizacijaClass = getRealizacijaClass(o.realizacija);
-                            const izvodjacBg = izvodjacColorMap[o.izvođač] || '';
-                            const izvodjacStyle = izvodjacBg ? `background-color: ${izvodjacBg};` : '';
-                            const sjecaDateStyle = getSjecaMonthStyle(o.datumZadnjeSjece);
-                            // Escapuj i navodnike i < — ime ide u onclick atribut (JS string u HTML atributu)
+                            const rad = o.radiliste || '';
+                            const radCls = radilisteColorMap[rad] || '';
+                            const dana = _dashDanaOdSjece(o.datumZadnjeSjece);
+                            const svj = dana <= 10 ? 'akt' : dana <= 60 ? 'ned' : 'staro';
+                            const realizacija = (o.realizacija != null && o.realizacija > 0) ? o.realizacija : 0;
+                            const realCls = realizacija >= 106 ? 'over' : realizacija >= 76 ? 'ok' : realizacija >= 51 ? 'mid' : 'low';
+                            const zaliha = (o.sumaPanj != null && !isNaN(o.sumaPanj)) ? o.sumaPanj : 0;
                             const odjelEsc = jsAttr(o.odjel);
+                            const datumTxt = dana < 9999 ? `<span class="od-dot od-dot-${svj}"></span><b>${relDana(dana)}</b> <small>${dmyKratko(o.datumZadnjeSjece)}</small>` : '-';
+                            const meta = [rad, o.izvođač, dana < 9999 ? relDana(dana) : ''].filter(Boolean).map(escapeHtml).join(' · ');
                             return `
-                                <tr style="cursor:pointer;" data-dana="${_dashDanaOdSjece(o.datumZadnjeSjece)}" onclick="${vrsta === 'aktivni' ? `otvoriOdjelAktivnost('${odjelEsc}', '${jsAttr(o.radiliste)}', '${jsAttr(o.izvođač)}')` : `showOdjelStanjeModal('${odjelEsc}')`}" title="${vrsta === 'aktivni' ? 'Klikni za sječu i otpremu po danima' : 'Klikni za stanje zaliha'}">
-                                    <td class="${radilisteClass}" style="font-weight: 500;">${escapeHtml(o.odjel || '-')}</td>
-                                    <td class="right ${radilisteClass}">${(o.sjeca != null && !isNaN(o.sjeca)) ? o.sjeca.toFixed(2) : '0.00'}</td>
-                                    <td class="right ${radilisteClass}">${(o.otprema != null && !isNaN(o.otprema)) ? o.otprema.toFixed(2) : '0.00'}</td>
-                                    <td class="right ${radilisteClass}">${(o.sumaPanj != null && !isNaN(o.sumaPanj)) ? o.sumaPanj.toFixed(2) : '0.00'}</td>
-                                    <td class="${radilisteClass}">${escapeHtml(o.radiliste || '-')}</td>
-                                    <td style="${izvodjacStyle}">${escapeHtml(o.izvođač || '-')}</td>
-                                    <td><span style="${sjecaDateStyle}">${o.datumZadnjeSjece || '-'}</span></td>
-                                    <td class="right ${realizacijaClass}">${(o.realizacija != null && o.realizacija > 0) ? o.realizacija.toFixed(1) + '%' : '-'}</td>
+                                <tr class="od-row" data-dana="${dana}" data-sjeca="${o.sjeca || 0}" data-otprema="${o.otprema || 0}" data-zaliha="${zaliha}" onclick="${vrsta === 'aktivni' ? `otvoriOdjelAktivnost('${odjelEsc}', '${jsAttr(o.radiliste)}', '${jsAttr(o.izvođač)}')` : `showOdjelStanjeModal('${odjelEsc}')`}" title="${vrsta === 'aktivni' ? 'Klikni za sječu i otpremu po danima' : 'Klikni za stanje zaliha'}">
+                                    <td class="ot-first"><div class="od-name">${escapeHtml(o.odjel || '-')}</div><div class="od-meta">${meta}</div></td>
+                                    <td class="num">${f2(o.sjeca)}</td>
+                                    <td class="num">${f2(o.otprema)}</td>
+                                    <td class="num${zaliha < 0 ? ' neg' : ''}">${f2(zaliha)}</td>
+                                    <td class="od-hide-sm">${rad ? `<span class="od-chip ${radCls}"><i></i>${escapeHtml(rad)}</span>` : '-'}</td>
+                                    <td class="od-hide-sm">${escapeHtml(o.izvođač || '-')}</td>
+                                    <td class="od-hide-sm" data-sort="${sortDatum(o.datumZadnjeSjece)}">${datumTxt}</td>
+                                    <td class="od-real-td" data-sort="${realizacija}">${realizacija > 0 ? `<div class="od-real od-real-${realCls}"><span class="od-real-n">${realizacija.toFixed(1)}%</span><div class="od-real-bar"><span style="width:${Math.min(100, realizacija).toFixed(1)}%"></span></div></div>` : '<span class="zero">-</span>'}</td>
                                 </tr>
                             `;
                         };
@@ -2386,8 +2341,9 @@ try {
                         if (aktivniBody) {
                             aktivniBody.innerHTML = aktivni.length
                                 ? aktivni.map(o => renderOdjelRow(o, 'aktivni')).join('')
-                                : '<tr><td colspan="8" style="text-align:center;padding:24px;color:#4b5563;">Trenutno nema odjela sa sječom u zadnjih 10 dana</td></tr>';
+                                : '<tr><td colspan="8" class="ot-empty">Trenutno nema odjela sa sječom u zadnjih 10 dana</td></tr>';
                         }
+                        if (typeof odjeliFoot === 'function') odjeliFoot('aktivni-odjeli-body', 'aktivni-odjeli-foot');
                         if (aktivniSub) aktivniSub.textContent = `Odjeli sa sječom u zadnjih 10 dana · ${aktivni.length} · klik na odjel: sječa i otprema po danima`;
                     } catch (e) {
                         console.error('Error rendering odjeli table:', e);
@@ -2416,6 +2372,34 @@ try {
         // ========================================
         // SJEČA I OTPREMA TEKUĆEG MJESECA - Dashboard tabela
         // ========================================
+// Tabela "Sječa / Otprema / Razlika" po grupama sortimenata (Šumarija Bihać: tekući mjesec i zadnjih 5 dana)
+        function dmSortimentiTabela(headerElem, bodyElem, sortimentiPrikaz, sjecaS, otpremaS, sjecaU, otpremaU) {
+            const kolClass = (sp, i) => {
+                const lisc = i >= 4;
+                const tot = sp.display.startsWith('Σ');
+                return (lisc ? 'col-liscari' : 'col-cetinari') + (tot ? ' is-total' : '') + (i === 3 ? ' grp-end' : '');
+            };
+            headerElem.innerHTML = '<tr><th class="ot-first">Vrsta</th>' +
+                sortimentiPrikaz.map((sp, i) => `<th class="num ${kolClass(sp, i)}">${sp.display}</th>`).join('') +
+                '<th class="num col-sveukupno">UKUPNO</th></tr>';
+            const f = v => v.toFixed(2);
+            const red = (cls, label, vals, uk, razlika) => {
+                const cell = (v, extra) => {
+                    if (!v) return `<td class="num zero ${extra}">-</td>`;
+                    const txt = razlika ? (v > 0 ? '+' : '') + f(v) : f(v);
+                    return `<td class="num${razlika && v < 0 ? ' neg' : ''} ${extra}">${txt}</td>`;
+                };
+                return `<tr class="${cls}"><td class="ot-first">${label}</td>` +
+                    sortimentiPrikaz.map((sp, i) => cell(vals[sp.display] || 0, kolClass(sp, i).replace('col-cetinari', '').replace('col-liscari', '').trim())).join('') +
+                    `${cell(uk, 'ot-total')}</tr>`;
+            };
+            const razlika = {};
+            sortimentiPrikaz.forEach(sp => { razlika[sp.display] = (sjecaS[sp.display] || 0) - (otpremaS[sp.display] || 0); });
+            bodyElem.innerHTML = red('dm-r-sj', '🌲 Sječa', sjecaS, sjecaU, false) +
+                red('dm-r-ot', '🚚 Otprema', otpremaS, otpremaU, false) +
+                red('dm-r-ra', '📊 Razlika (sječa − otprema)', razlika, sjecaU - otpremaU, true);
+        }
+
         async function loadTekuciMjesecTable() {
             const headerElem = document.getElementById('tekuci-mjesec-header');
             const bodyElem = document.getElementById('tekuci-mjesec-body');
@@ -2450,7 +2434,7 @@ try {
                 };
 
                 if (periodElem) {
-                    periodElem.textContent = `(Period: ${formatDate(firstDay)}–${formatDate(today)})`;
+                    periodElem.textContent = `Period ${formatDate(firstDay)} – ${formatDate(today)} · po grupama sortimenata`;
                 }
 
                 const isInCurrentMonth = (datumStr) => {
@@ -2518,57 +2502,7 @@ try {
                 });
                 const razlikaUkupno = sjecaUkupno - otpremaUkupno;
 
-                // Renderuj header
-                let headerHtml = '<tr style="background: linear-gradient(135deg, #047857 0%, #065f46 100%);">';
-                headerHtml += '<th style="color: white; font-weight: 600; text-align: left; padding: 8px 10px; font-size: 13px;">Vrsta</th>';
-                sortimentiPrikaz.forEach(sort => {
-                    headerHtml += `<th style="color: white; font-weight: 600; text-align: right; padding: 8px 6px; font-size: 12px;">${sort.display}</th>`;
-                });
-                headerHtml += '<th style="color: white; font-weight: 700; text-align: right; padding: 8px 10px; font-size: 13px; background: #064e3b;">UKUPNO</th>';
-                headerHtml += '</tr>';
-                headerElem.innerHTML = headerHtml;
-
-                // Renderuj body
-                let bodyHtml = '';
-
-                bodyHtml += '<tr style="background: #f0fdf4;">';
-                bodyHtml += '<td style="font-weight: 600; color: #047857; padding: 8px 10px; font-size: 13px;">🌲 Sječa</td>';
-                sortimentiPrikaz.forEach(sort => {
-                    const val = sjecaSortimenti[sort.display] || 0;
-                    const display = val > 0 ? val.toFixed(2) : '-';
-                    const color = val > 0 ? '#059669' : '#9ca3af';
-                    bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: ${color};">${display}</td>`;
-                });
-                const sjecaDisp = sjecaUkupno > 0 ? sjecaUkupno.toFixed(2) : '-';
-                bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #047857; background: #d1fae5;">${sjecaDisp}</td>`;
-                bodyHtml += '</tr>';
-
-                bodyHtml += '<tr style="background: #fef2f2;">';
-                bodyHtml += '<td style="font-weight: 600; color: #dc2626; padding: 8px 10px; font-size: 13px;">🚚 Otprema</td>';
-                sortimentiPrikaz.forEach(sort => {
-                    const val = otpremaSortimenti[sort.display] || 0;
-                    const display = val > 0 ? val.toFixed(2) : '-';
-                    const color = val > 0 ? '#dc2626' : '#9ca3af';
-                    bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: ${color};">${display}</td>`;
-                });
-                const otpremaDisp = otpremaUkupno > 0 ? otpremaUkupno.toFixed(2) : '-';
-                bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #dc2626; background: #fecaca;">${otpremaDisp}</td>`;
-                bodyHtml += '</tr>';
-
-                bodyHtml += '<tr style="background: #f3f4f6;">';
-                bodyHtml += '<td style="font-weight: 600; color: #4b5563; padding: 8px 10px; font-size: 13px;">📊 Razlika (SJE−OTP)</td>';
-                sortimentiPrikaz.forEach(sort => {
-                    const val = razlikaSortimenti[sort.display] || 0;
-                    let display = '-';
-                    if (val !== 0) display = (val > 0 ? '+' : '') + val.toFixed(2);
-                    bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: #4b5563;">${display}</td>`;
-                });
-                let razlikaDisp = '-';
-                if (razlikaUkupno !== 0) razlikaDisp = (razlikaUkupno > 0 ? '+' : '') + razlikaUkupno.toFixed(2);
-                bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #4b5563; background: #e5e7eb;">${razlikaDisp}</td>`;
-                bodyHtml += '</tr>';
-
-                bodyElem.innerHTML = bodyHtml;
+                dmSortimentiTabela(headerElem, bodyElem, sortimentiPrikaz, sjecaSortimenti, otpremaSortimenti, sjecaUkupno, otpremaUkupno);
 
             } catch (error) {
                 console.error('Error loading tekući mjesec table:', error);
@@ -2660,7 +2594,7 @@ try {
 
             // Prikaži period u naslovu
             if (periodElem) {
-                periodElem.textContent = `(${fmtShort(startDate)}–${fmtDate(endDate)})`;
+                periodElem.textContent = `Period ${fmtShort(startDate)} – ${fmtDate(endDate)} · po grupama sortimenata`;
             }
 
             const sortimentiPrikaz = [
@@ -2699,39 +2633,7 @@ try {
             sortimentiPrikaz.forEach(sp => { razlikaSortimenti[sp.display] = sjecaSortimenti[sp.display] - otpremaSortimenti[sp.display]; });
             const razlikaUkupno = sjecaUkupno - otpremaUkupno;
 
-            // Header
-            let headerHtml = '<tr style="background: linear-gradient(135deg, #047857 0%, #065f46 100%);">';
-            headerHtml += '<th style="color: white; font-weight: 600; text-align: left; padding: 8px 10px; font-size: 13px;">Vrsta</th>';
-            sortimentiPrikaz.forEach(sort => { headerHtml += `<th style="color: white; font-weight: 600; text-align: right; padding: 8px 6px; font-size: 12px;">${sort.display}</th>`; });
-            headerHtml += '<th style="color: white; font-weight: 700; text-align: right; padding: 8px 10px; font-size: 13px; background: #064e3b;">UKUPNO</th></tr>';
-            headerElem.innerHTML = headerHtml;
-
-            // Body
-            let bodyHtml = '';
-            // Sječa
-            bodyHtml += '<tr style="background: #f0fdf4;"><td style="font-weight: 600; color: #047857; padding: 8px 10px; font-size: 13px;">🌲 Sječa</td>';
-            sortimentiPrikaz.forEach(sort => {
-                const val = sjecaSortimenti[sort.display];
-                bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: ${val > 0 ? '#059669' : '#9ca3af'};">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-            });
-            bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #047857; background: #d1fae5;">${sjecaUkupno > 0 ? sjecaUkupno.toFixed(2) : '-'}</td></tr>`;
-            // Otprema
-            bodyHtml += '<tr style="background: #fef2f2;"><td style="font-weight: 600; color: #dc2626; padding: 8px 10px; font-size: 13px;">🚚 Otprema</td>';
-            sortimentiPrikaz.forEach(sort => {
-                const val = otpremaSortimenti[sort.display];
-                bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: ${val > 0 ? '#dc2626' : '#9ca3af'};">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-            });
-            bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #dc2626; background: #fecaca;">${otpremaUkupno > 0 ? otpremaUkupno.toFixed(2) : '-'}</td></tr>`;
-            // Razlika
-            bodyHtml += '<tr style="background: #f3f4f6;"><td style="font-weight: 600; color: #4b5563; padding: 8px 10px; font-size: 13px;">📊 Razlika (SJE−OTP)</td>';
-            sortimentiPrikaz.forEach(sort => {
-                const val = razlikaSortimenti[sort.display];
-                bodyHtml += `<td style="text-align: right; padding: 8px 6px; font-family: 'Roboto Mono', monospace; font-size: 12px; color: #4b5563;">${val !== 0 ? (val > 0 ? '+' : '') + val.toFixed(2) : '-'}</td>`;
-            });
-            const rDisp = razlikaUkupno !== 0 ? (razlikaUkupno > 0 ? '+' : '') + razlikaUkupno.toFixed(2) : '-';
-            bodyHtml += `<td style="text-align: right; padding: 8px 10px; font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 700; color: #4b5563; background: #e5e7eb;">${rDisp}</td></tr>`;
-
-            bodyElem.innerHTML = bodyHtml;
+            dmSortimentiTabela(headerElem, bodyElem, sortimentiPrikaz, sjecaSortimenti, otpremaSortimenti, sjecaUkupno, otpremaUkupno);
         }
 
         // Primijeni custom period iz date inputa
@@ -2998,6 +2900,7 @@ try {
 
                 // Backend već filtrira po POSLOVOĐA polju iz STANJE_ZALIHA
                 poslovodjaStanjeOdjeliAll = data.odjeli;
+                if (data.sortimentiHeader && data.sortimentiHeader.length) stanjeZalihaSortimenti = data.sortimentiHeader;
                 populatePoslovodjaRadilisteDropdown(data.odjeli);
                 renderPoslovodjaStanjeZalihaTabela(data.odjeli);
                 renderPoslovodjaStanjeCards(data.odjeli);
@@ -3581,188 +3484,30 @@ try {
         }
 
         function renderPoslovodjaStanjeCards(data) {
-            const container = document.getElementById('poslovodja-stanje-container');
-            const countEl = document.getElementById('poslovodja-stanje-count');
+            // Isti izgled kao admin Stanje zaliha (kartice | tabela), samo za poslovođine odjele
+            const sorted = [...data].sort((x, y) => _szParseDatum(y.zadnjaOtprema) - _szParseDatum(x.zadnjaOtprema));
+            const opts = { containerId: 'poslovodja-stanje-container', countId: 'poslovodja-stanje-count', total: (poslovodjaStanjeOdjeliAll || []).length,
+                boxId: 'poslovodja-stanje-odjeli-tabela', refreshFn: 'filterPoslovodjaStanje' };
+            renderStanjeZalihaCards(sorted, opts);
+            renderStanjeZalihaOdjeliTabela(sorted, opts);
+            _pszPrimijeniView();
+        }
 
-            if (data.length === 0) {
-                container.innerHTML = '<div style="text-align: center; padding: 60px; color: #4b5563; font-size: 16px;">Nema podataka za prikaz</div>';
-                if (countEl) countEl.textContent = '';
-                return;
-            }
-
-            if (countEl) countEl.textContent = `Prikazano: ${data.length} odjela`;
-
-            // Sortimenti names for display (shortened for table headers)
-            const sortimentiShort = [
-                "F/L Č", "I Č", "II Č", "III Č", "RD", "TRUPCI Č",
-                "CEL.D", "CEL.C", "ŠKART", "Σ Č",
-                "F/L L", "I L", "II L", "III L", "TRUPCI L",
-                "OGR.D", "OGR.C", "GULE", "LIŠĆ", "UKUPNO"
-            ];
-
-            // Full sortimenti names for data lookup
-            const sortimentiFull = [
-                "F/L Č", "I Č", "II Č", "III Č", "RD", "TRUPCI Č",
-                "CEL.DUGA", "CEL.CIJEPANA", "ŠKART", "Σ ČETINARI",
-                "F/L L", "I L", "II L", "III L", "TRUPCI L",
-                "OGR.DUGI", "OGR.CIJEPANI", "GULE", "LIŠĆARI", "UKUPNO Č+L"
-            ];
-
-            let html = '';
-
-            // Grupiraj odjele po radilištu
-            var grouped = {};
-            data.forEach(function(odjel) {
-                var r = odjel.radiliste || 'N/A';
-                if (!grouped[r]) grouped[r] = [];
-                grouped[r].push(odjel);
+        let _pszView = (function () { try { return localStorage.getItem('psz_view') === 'table' ? 'table' : 'cards'; } catch (_) { return 'cards'; } })();
+        function setPoslovodjaStanjeView(v) {
+            _pszView = v === 'table' ? 'table' : 'cards';
+            try { localStorage.setItem('psz_view', _pszView); } catch (_) {}
+            _pszPrimijeniView();
+        }
+        function _pszPrimijeniView() {
+            const c = document.getElementById('poslovodja-stanje-container'), t = document.getElementById('poslovodja-stanje-odjeli-tabela');
+            if (c) c.style.display = _pszView === 'cards' ? '' : 'none';
+            if (t) t.style.display = _pszView === 'table' ? '' : 'none';
+            document.querySelectorAll('#poslovodja-stanje-view .sz-chip').forEach(b => {
+                const on = b.dataset.view === _pszView;
+                b.classList.toggle('active', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
-
-            Object.keys(grouped).forEach(function(radiliste) {
-                var odjeli = grouped[radiliste].sort((a, b) => {
-                    const parse = d => {
-                        if (!d) return 0;
-                        const p = d.split('.');
-                        if (p.length !== 3) return 0;
-                        return new Date(p[2], p[1] - 1, p[0]).getTime();
-                    };
-                    return parse(b.zadnjaOtprema) - parse(a.zadnjaOtprema);
-                });
-
-                // Section header za radilište
-                html += `
-                <div style="margin: 32px 0 16px; padding: 12px 20px; background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%); border-left: 4px solid #3b82f6; border-radius: 8px;">
-                    <h2 style="margin: 0; font-size: 20px; font-weight: 700; color: #1e3a5f;">📍 ${radiliste}</h2>
-                    <p style="margin: 4px 0 0; font-size: 13px; color: #4b5563;">${odjeli.length} odjela</p>
-                </div>`;
-
-                odjeli.forEach(function(odjel, index) {
-                    // Determine status color based on zaliha
-                    let statusClass = 'neutral';
-                    let statusIcon = '📦';
-                    const ukupnoZaliha = odjel.ukupnoZaliha || 0;
-                    // Neto zaliha: UKUPNO Č+L iz getNetZaliha već isključuje razlika mjerenja sortimente
-                    const netZ = getNetZaliha(odjel);
-                    const pozitivnaZaliha = (netZ && netZ["UKUPNO Č+L"] !== undefined)
-                        ? netZ["UKUPNO Č+L"]
-                        : ukupnoZaliha;
-
-                    if (pozitivnaZaliha < 0) {
-                        statusClass = 'danger';
-                        statusIcon = '🔴';
-                    } else if (pozitivnaZaliha > 100) {
-                        statusClass = 'warning';
-                        statusIcon = '⚠️';
-                    } else if (pozitivnaZaliha > 0) {
-                        statusClass = 'success';
-                        statusIcon = '✅';
-                    }
-
-                    html += `
-                <div class="stanje-zaliha-card ${statusClass}" style="margin-bottom: 24px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); overflow: hidden;">
-                    <!-- Card Header -->
-                    <div class="stanje-zaliha-card-header" style="background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); color: white; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <h3 style="margin: 0; font-size: 18px; font-weight: 700; color: white;">${odjel.odjel}</h3>
-                            <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.85; color: white;">📍 ${odjel.radiliste || 'N/A'}${odjel.zadnjaOtprema ? ' &nbsp;|&nbsp; 🚛 ' + odjel.zadnjaOtprema : ''}</p>
-                        </div>
-                        <div style="text-align: right;">
-                            <div style="font-size: 24px; font-weight: 700;">${pozitivnaZaliha.toFixed(2)} m³</div>
-                            <div style="font-size: 12px; opacity: 0.85;">${statusIcon} Zaliha</div>
-                        </div>
-                    </div>
-
-                    <!-- Summary Stats -->
-                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e5e7eb; border-bottom: 1px solid #e5e7eb;">
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">📋 Projekat</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #3b82f6;">${(odjel.ukupnoProjekat || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">🪓 Sječa</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #10b981;">${(odjel.ukupnoSjeca || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">🚛 Otprema</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #f59e0b;">${(odjel.ukupnoOtprema || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">📦 Zaliha</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #059669;">${pozitivnaZaliha.toFixed(2)}</div>
-                        </div>
-                    </div>
-
-                    <!-- Expandable Detail Table -->
-                    <details style="border-top: 1px solid #e5e7eb;">
-                        <summary style="padding: 12px 20px; cursor: pointer; font-weight: 600; color: #374151; background: #f9fafb; display: flex; align-items: center; gap: 8px;">
-                            <span style="transition: transform 0.2s;">▶</span> Detaljni prikaz po sortimentima
-                        </summary>
-                        <div style="overflow-x: auto; padding: 16px;">
-                            <table class="stanje-zaliha-table" style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #d1d5db;">
-                                <thead>
-                                    <tr style="background: #1e3a5f;">
-                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: white; border: 1px solid #374151; white-space: nowrap;">VRSTA</th>
-                                        ${sortimentiShort.map((s, i) => {
-                                            const isTotal = i === 9 || i === 18 || i === 19;
-                                            const bgColor = isTotal ? '#2d5a87' : '#1e3a5f';
-                                            return `<th style="padding: 10px 6px; text-align: center; font-weight: 600; color: white; border: 1px solid #374151; white-space: nowrap; background: ${bgColor};">${s}</th>`;
-                                        }).join('')}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${['projekat', 'sjeca', 'otprema', 'zaliha'].map(vrsta => {
-                                        const labels = { projekat: '📋 PROJEKAT', sjeca: '🪓 SJEČA', otprema: '🚛 OTPREMA', zaliha: '📦 ZALIHA' };
-                                        const rowColors = { projekat: '#eff6ff', sjeca: '#ecfdf5', otprema: '#fffbeb', zaliha: '#faf5ff' };
-                                        const textColors = { projekat: '#1e40af', sjeca: '#065f46', otprema: '#b45309', zaliha: '#7c3aed' };
-                                        const sortimenti = vrsta === 'zaliha'
-                                            ? buildCorrectedZaliha(applyPreklasiranja(odjel.zaliha, odjel.odjel), getRazlikeExclusions(odjel.odjel))
-                                            : (odjel[vrsta] || {});
-
-                                        const razlExcl = vrsta === 'zaliha' ? getRazlikeExclusions(odjel.odjel) : {};
-                                        return `
-                                        <tr style="background: ${rowColors[vrsta]};">
-                                            <td style="padding: 10px 12px; font-weight: 700; color: ${textColors[vrsta]}; white-space: nowrap; border: 1px solid #d1d5db;">${labels[vrsta]}</td>
-                                            ${sortimentiFull.map((s, i) => {
-                                                const value = sortimenti[s] || 0;
-                                                const isTotal = i === 9 || i === 18 || i === 19;
-                                                const isRazlika = vrsta === 'zaliha' && !isTotal && !!razlExcl[s];
-                                                const displayValue = value === 0 ? '-' : value.toFixed(2);
-                                                const cellColor = isRazlika ? '#92400e' : (vrsta === 'zaliha' && value < 0 ? '#dc2626' : '#374151');
-                                                const cellBg = isTotal ? (vrsta === 'zaliha' ? '#e9d5ff' : '#f3e8ff') : (isRazlika ? '#fef9c3' : '');
-                                                return `<td title="${isRazlika ? 'Razlika mjerenja — isključeno iz ukupnog' : ''}" style="padding: 10px 6px; text-align: right; color: ${cellColor}; border: 1px solid #d1d5db; font-weight: ${isTotal ? '700' : '400'}; font-style: ${isRazlika ? 'italic' : 'normal'}; ${cellBg ? 'background:' + cellBg + ';' : ''}">${displayValue}</td>`;
-                                            }).join('')}
-                                        </tr>`;
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                </div>`;
-                });
-            });
-
-            container.innerHTML = html;
-
-            // Add style for details summary arrow rotation (reuse admin style id)
-            if (!document.getElementById('stanje-zaliha-style')) {
-                const style = document.createElement('style');
-                style.id = 'stanje-zaliha-style';
-                style.textContent = `
-                    .stanje-zaliha-card details[open] summary span:first-child {
-                        transform: rotate(90deg);
-                    }
-                    .stanje-zaliha-card.warning .stanje-zaliha-card-header {
-                        background: linear-gradient(135deg, #92400e 0%, #b45309 100%) !important;
-                    }
-                    .stanje-zaliha-card.success .stanje-zaliha-card-header {
-                        background: linear-gradient(135deg, #065f46 0%, #059669 100%) !important;
-                    }
-                    .stanje-zaliha-card.danger .stanje-zaliha-card-header {
-                        background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%) !important;
-                    }
-                `;
-                document.head.appendChild(style);
-            }
         }
 
         // Load ZADNJIH 5 DANA (Primka i Otprema) za poslovođu
@@ -3970,12 +3715,58 @@ try {
         }
 
         // Helper: procesira primke podatke za poslovođa sječa tab
+        // ---- POSLOVOĐA SJEČA/OTPREMA: izbor perioda (zadnjih 5 dana / zadnji mjesec / zadnja 3 mjeseca) ----
+        const POSL_PERIODI = {
+            '5':  { label: 'Zadnjih 5 dana' },
+            'm1': { label: 'Zadnji mjesec' },
+            'm3': { label: 'Zadnja 3 mjeseca' }
+        };
+        let _poslPeriod = (function () { try { const v = localStorage.getItem('posl_period'); return POSL_PERIODI[v] ? v : 'm3'; } catch (_) { return 'm3'; } })();
+
+        function poslPeriodStart() {
+            const d = new Date();
+            if (_poslPeriod === 'm1') d.setMonth(d.getMonth() - 1);
+            else if (_poslPeriod === 'm3') d.setMonth(d.getMonth() - 3);
+            else d.setDate(d.getDate() - 5);
+            d.setHours(0, 0, 0, 0);
+            return d;
+        }
+
+        function poslPeriodText() {
+            const f = d => String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear();
+            return `${POSL_PERIODI[_poslPeriod].label} (${f(poslPeriodStart())} – ${f(new Date())})`;
+        }
+
+        function osvjeziPoslPeriodUI() {
+            const lbl = POSL_PERIODI[_poslPeriod].label;
+            document.querySelectorAll('.posl-period-chips .sz-chip').forEach(c => {
+                const on = c.dataset.period === _poslPeriod;
+                c.classList.toggle('active', on);
+                c.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            [['poslovodja-sjeca-naslov', '📅 SJEČA — '], ['poslovodja-otprema-naslov', '📅 OTPREMA — ']].forEach(([id, pre]) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = pre + lbl;
+            });
+            [['poslovodja-sjeca-podnaslov', 'Pregled sječe po danima i odjelima — '], ['poslovodja-otprema-podnaslov', 'Pregled otpreme po danima (odjel, otpremač, kupac, sortimenti) — ']].forEach(([id, pre]) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = pre + poslPeriodText();
+            });
+        }
+
+        function setPoslovodjaPeriod(p) {
+            if (!POSL_PERIODI[p]) return;
+            _poslPeriod = p;
+            try { localStorage.setItem('posl_period', p); } catch (_) {}
+            osvjeziPoslPeriodUI();
+            if (window.currentTab === 'poslovodja-sjeca') loadPoslovodjaSjeca();
+            else if (window.currentTab === 'poslovodja-otprema') loadPoslovodjaOtprema();
+        }
+
         function processPrimkeForSjeca(primkeData) {
             const today = new Date();
             today.setHours(23, 59, 59, 999);
-            const tenDaysAgo = new Date();
-            tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-            tenDaysAgo.setHours(0, 0, 0, 0);
+            const tenDaysAgo = poslPeriodStart();
 
             const radilista = getPoslovodjaRadilista();
             const userFullName = currentUser.fullName.toUpperCase().trim();
@@ -4024,6 +3815,7 @@ try {
 
             const radilista = getPoslovodjaRadilista();
             document.getElementById('poslovodja-radilista-list-sjeca').textContent = radilista.join(', ');
+            osvjeziPoslPeriodUI();
 
             // 🚀 TURBO: instant renderovanje iz keša
             var hasCached = false;
@@ -4069,90 +3861,75 @@ try {
             }
         }
 
-        // Render SJEČA table sa sortiment kolonama
-        function renderPoslovodjaSjecaTable(data) {
-            const headerElem = document.getElementById('poslovodja-sjeca-header');
-            const bodyElem = document.getElementById('poslovodja-sjeca-body');
-
-            if (data.length === 0) {
-                headerElem.innerHTML = '';
-                bodyElem.innerHTML = '<tr><td colspan="100%" style="text-align: center; padding: 40px; color: #4b5563;">Nema podataka za zadnjih 10 dana</td></tr>';
+        // ---- Poslovođa SJEČA / OTPREMA: zajednička tabela "po danima" (ot-table, grupe sortimenata, sklapanje dana) ----
+        function poslDaniTabela(o) {
+            // o: { headId, bodyId, tableId, btnId, radnik: 'Primač'|'Otpremač', radnikKey, kupac: bool, data, praznoTekst, ukupnoLabel }
+            const head = document.getElementById(o.headId), body = document.getElementById(o.bodyId);
+            if (!head || !body) return;
+            const table = document.getElementById(o.tableId);
+            if (!o.data.length) {
+                head.innerHTML = '';
+                body.innerHTML = `<tr><td class="ot-empty">Nema podataka za izabrani period: ${POSL_PERIODI[_poslPeriod].label.toLowerCase()}</td></tr>`;
+                const tl = table && table.__otTools; if (tl) tl.style.display = 'none';
                 return;
             }
+            const imeKolone = n => n === 'ČETINARI' ? 'Σ ČETINARI' : n;
+            const nFixed = o.kupac ? 3 : 2;
+            const colSpan = nFixed + SORT_KOLONE.length + 1;
+            head.innerHTML = `<tr><th class="ot-first">Odjel</th><th>${o.radnik}</th>${o.kupac ? '<th>Kupac</th>' : ''}` +
+                SORT_KOLONE.map((s, i) => `<th class="num ${sortimentColClass(s)}">${imeKolone(SORT_KOLONE_HEADER[i])}</th>`).join('') +
+                '<th class="num col-sveukupno">UKUPNO Č+L</th></tr>';
 
-            // Zaglavlje
-            let headerHtml = '<tr><th style="min-width:80px;">Datum</th><th style="min-width:80px;">Odjel</th><th style="min-width:100px;">Primač</th>';
-            SORT_KOLONE_HEADER.forEach(s => {
-                headerHtml += `<th style="min-width:55px; font-size:10px; text-align:right; white-space:nowrap;">${s}</th>`;
-            });
-            headerHtml += '<th style="min-width:70px; text-align:right; font-size:10px; white-space:nowrap;">UKUPNO Č+L</th></tr>';
-            headerElem.innerHTML = headerHtml;
-
-            // Subtotali po datumu
-            const totalsByDate = {};
-            const grandTotals = {};
-            SORT_KOLONE.forEach(s => grandTotals[s] = 0);
-            grandTotals['ukupno'] = 0;
-
-            data.forEach(item => {
-                if (!totalsByDate[item.datum]) {
-                    totalsByDate[item.datum] = {};
-                    SORT_KOLONE.forEach(s => totalsByDate[item.datum][s] = 0);
-                    totalsByDate[item.datum]['ukupno'] = 0;
-                }
-                SORT_KOLONE.forEach(s => {
-                    totalsByDate[item.datum][s] += item.sort[s];
-                    grandTotals[s] += item.sort[s];
+            const DAYS = ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'];
+            const dayName = d => { const dt = parseDatumDDMMYYYY(d); return dt ? DAYS[dt.getDay()] : ''; };
+            const cell = (v, cls) => v > 0 ? `<td class="num ${cls}">${v.toFixed(2)}</td>` : `<td class="num zero ${cls}">-</td>`;
+            const grupe = [], mapa = {};
+            o.data.forEach(r => { if (!mapa[r.datum]) { mapa[r.datum] = { datum: r.datum, rows: [] }; grupe.push(mapa[r.datum]); } mapa[r.datum].rows.push(r); });
+            const grand = {}; SORT_KOLONE.forEach(s => grand[s] = 0); let grandU = 0;
+            let html = '';
+            grupe.forEach(g => {
+                const tot = {}; SORT_KOLONE.forEach(s => tot[s] = 0); let totU = 0;
+                g.rows.forEach(r => { SORT_KOLONE.forEach(s => { tot[s] += r.sort[s] || 0; grand[s] += r.sort[s] || 0; }); totU += r.ukupno || 0; grandU += r.ukupno || 0; });
+                html += `<tr class="ot-day" data-d="${escapeHtml(g.datum)}" title="Klik: sklopi/otvori dan"><td colspan="${colSpan}">📅 ${escapeHtml(g.datum)} <span>${dayName(g.datum)}</span><span class="ot-day-sum">${totU.toFixed(2)} m³</span></td></tr>`;
+                g.rows.forEach(r => {
+                    html += `<tr class="ot-row" data-d="${escapeHtml(g.datum)}"><td class="ot-first">${escapeHtml(r.odjel || '-')}</td><td>${escapeHtml(r[o.radnikKey] || '-')}</td>${o.kupac ? `<td>${escapeHtml(r.kupac || '-')}</td>` : ''}` +
+                        SORT_KOLONE.map(s => cell(r.sort[s] || 0, sortimentColClass(s))).join('') + cell(r.ukupno || 0, 'ot-total') + '</tr>';
                 });
-                totalsByDate[item.datum]['ukupno'] += item.ukupno;
-                grandTotals['ukupno'] += item.ukupno;
+                html += `<tr class="ot-daytotal sum-row" data-d="${escapeHtml(g.datum)}"><td class="ot-first" colspan="${nFixed}">UKUPNO ${escapeHtml(g.datum)}</td>` +
+                    SORT_KOLONE.map(s => cell(tot[s], sortimentColClass(s))).join('') + cell(totU, 'ot-total') + '</tr>';
             });
+            html += `<tr class="ot-monthtotal sum-row"><td class="ot-first" colspan="${nFixed}">${o.ukupnoLabel}</td>` +
+                SORT_KOLONE.map(s => cell(grand[s], sortimentColClass(s))).join('') + cell(grandU, 'ot-total') + '</tr>';
+            body.innerHTML = html;
 
-            // Tijelo tabele sa grupisanjem po datumu
-            let bodyHtml = '';
-            let currentDate = null;
-            let rowIndex = 0;
-            const numCols = 3 + SORT_KOLONE.length + 1;
-
-            data.forEach(item => {
-                if (item.datum !== currentDate) {
-                    if (currentDate !== null) {
-                        bodyHtml += buildSubtotalRow(currentDate, totalsByDate[currentDate], numCols, '#dbeafe', '#1e40af');
-                    }
-                    currentDate = item.datum;
-                }
-
-                const rowBg = rowIndex % 2 === 0 ? '#f9fafb' : 'white';
-                rowIndex++;
-
-                bodyHtml += `<tr style="background:${rowBg};">`;
-                bodyHtml += `<td style="font-weight:500;">${item.datum}</td>`;
-                bodyHtml += `<td style="font-weight:600; color:#059669;">${item.odjel}</td>`;
-                bodyHtml += `<td>${item.primac}</td>`;
-                SORT_KOLONE.forEach(s => {
-                    const val = item.sort[s];
-                    bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-size:11px; color:${val > 0 ? '#1f2937' : '#d1d5db'};">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-                });
-                bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-weight:700; color:#059669;">${item.ukupno > 0 ? item.ukupno.toFixed(2) : '-'}</td>`;
-                bodyHtml += '</tr>';
-            });
-
-            // Zadnji datum subtotal
-            if (currentDate !== null) {
-                bodyHtml += buildSubtotalRow(currentDate, totalsByDate[currentDate], numCols, '#dbeafe', '#1e40af');
+            // sklapanje dana
+            const sklopi = (tr, zatvori) => body.querySelectorAll('tr.ot-row').forEach(r => { if (r.dataset.d === tr.dataset.d) r.classList.toggle('ot-hid', zatvori); });
+            const label = () => {
+                const b = document.getElementById(o.btnId); if (!b) return;
+                const dani = body.querySelectorAll('tr.ot-day');
+                const svi = dani.length > 0 && body.querySelectorAll('tr.ot-day.ot-closed').length === dani.length;
+                b.textContent = svi ? '▾ Otvori sve dane' : '▸ Sklopi sve dane';
+            };
+            body.onclick = e => { const tr = e.target.closest('tr.ot-day'); if (!tr) return; sklopi(tr, tr.classList.toggle('ot-closed')); label(); };
+            const btn = document.getElementById(o.btnId);
+            if (btn) btn.onclick = () => {
+                const dani = Array.from(body.querySelectorAll('tr.ot-day'));
+                const zatvori = !dani.every(tr => tr.classList.contains('ot-closed'));
+                dani.forEach(tr => { tr.classList.toggle('ot-closed', zatvori); sklopi(tr, zatvori); });
+                label();
+            };
+            label();
+            if (table) {
+                const th = table.querySelector('thead');
+                if (th) table.style.setProperty('--ot-head-h', th.offsetHeight + 'px');
+                otSortimentiTabela(table);
             }
+        }
 
-            // Grand total
-            bodyHtml += `<tr style="background:#059669; color:white; border-top:3px solid #047857;">`;
-            bodyHtml += `<td colspan="3" style="font-weight:700; text-align:right;">UKUPNO SJEČA:</td>`;
-            SORT_KOLONE.forEach(s => {
-                const val = grandTotals[s];
-                bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-size:11px; font-weight:700;">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-            });
-            bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-weight:700;">${grandTotals['ukupno'].toFixed(2)}</td>`;
-            bodyHtml += '</tr>';
-
-            bodyElem.innerHTML = bodyHtml;
+                // Render SJEČA table sa sortiment kolonama
+        function renderPoslovodjaSjecaTable(data) {
+            poslDaniTabela({ headId: 'poslovodja-sjeca-header', bodyId: 'poslovodja-sjeca-body', tableId: 'poslovodja-sjeca-table', btnId: 'posl-sjeca-sklopi',
+                radnik: 'Primač', radnikKey: 'primac', kupac: false, data, ukupnoLabel: 'UKUPNO SJEČA' });
         }
 
         // Helper: subtotal red po datumu
@@ -4175,9 +3952,7 @@ try {
         function processOtpremeForOtprema(otpremeData) {
             const today = new Date();
             today.setHours(23, 59, 59, 999);
-            const tenDaysAgo = new Date();
-            tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-            tenDaysAgo.setHours(0, 0, 0, 0);
+            const tenDaysAgo = poslPeriodStart();
 
             const radilista = getPoslovodjaRadilista();
             const userFullName = currentUser.fullName.toUpperCase().trim();
@@ -4228,6 +4003,7 @@ try {
 
             const radilista = getPoslovodjaRadilista();
             document.getElementById('poslovodja-radilista-list-otprema').textContent = radilista.join(', ');
+            osvjeziPoslPeriodUI();
 
             // 🚀 TURBO: instant renderovanje iz keša
             var hasCached = false;
@@ -4275,89 +4051,8 @@ try {
 
         // Render OTPREMA TAB table sa sortiment kolonama
         function renderPoslovodjaOtpremaTabTable(data) {
-            const headerElem = document.getElementById('poslovodja-otprema-header');
-            const bodyElem = document.getElementById('poslovodja-otprema-body');
-
-            if (data.length === 0) {
-                headerElem.innerHTML = '';
-                bodyElem.innerHTML = '<tr><td colspan="100%" style="text-align: center; padding: 40px; color: #4b5563;">Nema podataka za zadnjih 10 dana</td></tr>';
-                return;
-            }
-
-            // Zaglavlje
-            let headerHtml = '<tr><th style="min-width:80px;">Datum</th><th style="min-width:80px;">Odjel</th><th style="min-width:100px;">Otpremač</th><th style="min-width:100px;">Kupac</th>';
-            SORT_KOLONE_HEADER.forEach(s => {
-                headerHtml += `<th style="min-width:55px; font-size:10px; text-align:right; white-space:nowrap;">${s}</th>`;
-            });
-            headerHtml += '<th style="min-width:70px; text-align:right; font-size:10px; white-space:nowrap;">UKUPNO Č+L</th></tr>';
-            headerElem.innerHTML = headerHtml;
-
-            // Subtotali po datumu
-            const totalsByDate = {};
-            const grandTotals = {};
-            SORT_KOLONE.forEach(s => grandTotals[s] = 0);
-            grandTotals['ukupno'] = 0;
-
-            data.forEach(item => {
-                if (!totalsByDate[item.datum]) {
-                    totalsByDate[item.datum] = {};
-                    SORT_KOLONE.forEach(s => totalsByDate[item.datum][s] = 0);
-                    totalsByDate[item.datum]['ukupno'] = 0;
-                }
-                SORT_KOLONE.forEach(s => {
-                    totalsByDate[item.datum][s] += item.sort[s];
-                    grandTotals[s] += item.sort[s];
-                });
-                totalsByDate[item.datum]['ukupno'] += item.ukupno;
-                grandTotals['ukupno'] += item.ukupno;
-            });
-
-            // Tijelo tabele sa grupisanjem po datumu
-            let bodyHtml = '';
-            let currentDate = null;
-            let rowIndex = 0;
-            const colspanInfo = 4; // datum + odjel + otpremac + kupac
-
-            data.forEach(item => {
-                if (item.datum !== currentDate) {
-                    if (currentDate !== null) {
-                        bodyHtml += buildOtpremaSubtotalRow(currentDate, totalsByDate[currentDate], colspanInfo);
-                    }
-                    currentDate = item.datum;
-                }
-
-                const rowBg = rowIndex % 2 === 0 ? '#f9fafb' : 'white';
-                rowIndex++;
-
-                bodyHtml += `<tr style="background:${rowBg};">`;
-                bodyHtml += `<td style="font-weight:500;">${item.datum}</td>`;
-                bodyHtml += `<td style="font-weight:600; color:#dc2626;">${item.odjel}</td>`;
-                bodyHtml += `<td>${item.otpremac}</td>`;
-                bodyHtml += `<td style="color:#7c3aed; font-weight:500;">${item.kupac}</td>`;
-                SORT_KOLONE.forEach(s => {
-                    const val = item.sort[s];
-                    bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-size:11px; color:${val > 0 ? '#1f2937' : '#d1d5db'};">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-                });
-                bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-weight:700; color:#dc2626;">${item.ukupno > 0 ? item.ukupno.toFixed(2) : '-'}</td>`;
-                bodyHtml += '</tr>';
-            });
-
-            // Zadnji datum subtotal
-            if (currentDate !== null) {
-                bodyHtml += buildOtpremaSubtotalRow(currentDate, totalsByDate[currentDate], colspanInfo);
-            }
-
-            // Grand total
-            bodyHtml += `<tr style="background:#dc2626; color:white; border-top:3px solid #b91c1c;">`;
-            bodyHtml += `<td colspan="${colspanInfo}" style="font-weight:700; text-align:right;">UKUPNO OTPREMA:</td>`;
-            SORT_KOLONE.forEach(s => {
-                const val = grandTotals[s];
-                bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-size:11px; font-weight:700;">${val > 0 ? val.toFixed(2) : '-'}</td>`;
-            });
-            bodyHtml += `<td style="text-align:right; font-family:'Courier New',monospace; font-weight:700;">${grandTotals['ukupno'].toFixed(2)}</td>`;
-            bodyHtml += '</tr>';
-
-            bodyElem.innerHTML = bodyHtml;
+            poslDaniTabela({ headId: 'poslovodja-otprema-header', bodyId: 'poslovodja-otprema-body', tableId: 'poslovodja-otprema-table', btnId: 'posl-otprema-sklopi',
+                radnik: 'Otpremač', radnikKey: 'otpremac', kupac: true, data, ukupnoLabel: 'UKUPNO OTPREMA' });
         }
 
         // Helper: OTPREMA subtotal red
@@ -4522,92 +4217,61 @@ try {
             var container = document.getElementById('poslovodja-pregled-container');
 
             if (Object.keys(radilisteOdjeli).length === 0) {
-                container.innerHTML = '<div style="text-align: center; padding: 40px; color: #4b5563;">Nema podataka</div>';
+                container.innerHTML = '<div class="ot-empty">Nema podataka</div>';
                 return;
             }
 
+            const ukupnoGodina = md => Object.values(md || {}).reduce((a, m) => a + (m.ukupno || 0), 0);
             var html = '';
-            var sortedRadilista = Object.keys(radilisteOdjeli).sort();
-
-            sortedRadilista.forEach(function(radiliste) {
-                html += '<div style="background: linear-gradient(135deg, #1e3a5f, #2563eb); color: white; padding: 14px 20px; border-radius: 10px; margin: 30px 0 16px 0; font-size: 16px; font-weight: 700; letter-spacing: 0.5px;">📍 ' + radiliste + '</div>';
-
+            Object.keys(radilisteOdjeli).sort().forEach(function(radiliste) {
                 var odjeli = radilisteOdjeli[radiliste];
+                var ukR = odjeli.reduce((a, o) => a + ukupnoGodina(sjecaData[o]) + ukupnoGodina(otpremaData[o]), 0);
+                html += '<div class="izo-banner"><span>📍 ' + escapeHtml(radiliste) + '</span><span class="izo-banner-s">' + odjeli.length + ' odjela · ' + ukR.toFixed(2) + ' m³</span></div>';
+                html += '<div class="izo-list">';
                 odjeli.forEach(function(odjel) {
-                    html += renderPregledSection(odjel, 'SJEČA', sjecaData[odjel] || {}, '#059669', '#ecfdf5');
-                    html += renderPregledSection(odjel, 'OTPREMA', otpremaData[odjel] || {}, '#dc2626', '#fef2f2');
+                    var sj = ukupnoGodina(sjecaData[odjel]), ot = ukupnoGodina(otpremaData[odjel]);
+                    html += '<div class="enterprise-card"><div class="enterprise-card-header"><div><h2>🏭 Odjel ' + escapeHtml(odjel) + '</h2>' +
+                        '<span class="card-subtitle">Mjesečni pregled za cijeli period realizacije</span></div>' +
+                        '<div class="izo-badges"><span class="izo-badge izo-b-sj" style="background:#dcfce7;">🌲 Sječa: ' + sj.toFixed(2) + ' m³</span>' +
+                        '<span class="izo-badge izo-b-ot" style="background:#fee2e2;color:#991b1b;">🚛 Otprema: ' + ot.toFixed(2) + ' m³</span></div></div>' +
+                        '<div class="enterprise-card-body">' +
+                        renderPregledSection(odjel, 'SJEČA', sjecaData[odjel] || {}, '#059669', '#ecfdf5') +
+                        renderPregledSection(odjel, 'OTPREMA', otpremaData[odjel] || {}, '#dc2626', '#fef2f2') +
+                        '</div></div>';
                 });
+                html += '</div>';
             });
 
             container.innerHTML = html;
+            container.querySelectorAll('table.ot-table').forEach(otSortimentiTabela);
         }
 
         function renderPregledSection(odjel, type, monthlyData, accentColor, headerBg) {
-            // Sortiraj po year-month ključevima hronološki
+            // Mjeseci hronološki; tabela po grupama sortimenata (ot-table), prazne kolone se skrivaju
             var keys = Object.keys(monthlyData).sort();
-            var html = '';
-            var thisYear = new Date().getFullYear();
+            var thisYear = new Date().getFullYear(), thisMonth = new Date().getMonth() + 1;
+            var cls = type === 'SJEČA' ? 'izo-h-sj' : 'izo-h-ot';
+            var html = '<div class="pg-sec"><h3 class="' + cls + '">' + (type === 'SJEČA' ? '🌲 Sječa' : '🚛 Otprema') + '</h3>';
+            if (keys.length === 0) return html + '<p class="izo-prazno">Nema podataka</p></div>';
 
-            html += '<div style="background: ' + headerBg + '; border-left: 4px solid ' + accentColor + '; padding: 10px 16px; margin: 16px 0 8px 0; border-radius: 0 8px 8px 0;">';
-            html += '<h3 style="margin: 0; color: ' + accentColor + '; font-size: 14px; font-weight: 700;">' + odjel + ' - ' + type + '</h3></div>';
+            var cell = function(v, c) { return v > 0 ? '<td class="num ' + c + '">' + v.toFixed(2) + '</td>' : '<td class="num zero ' + c + '">-</td>'; };
+            html += '<div class="ot-scroll izo-scroll"><table class="ot-table izo-t"><thead><tr><th class="ot-first">Mjesec</th>';
+            SORT_KOLONE.forEach(function(s, i) { html += '<th class="num ' + sortimentColClass(s) + '">' + (SORT_KOLONE_HEADER[i] === 'ČETINARI' ? 'Σ ČETINARI' : SORT_KOLONE_HEADER[i]) + '</th>'; });
+            html += '<th class="num col-sveukupno">UKUPNO Č+L</th></tr></thead><tbody>';
 
-            if (keys.length === 0) {
-                html += '<p style="color: #6b7280; padding: 10px 16px; font-size: 13px; font-style: italic;">Nema podataka</p>';
-                return html;
-            }
-
-            html += '<div style="overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 8px;">';
-            html += '<table class="monthly-table" style="width: 100%; border-collapse: collapse; font-size: 12px;">';
-
-            // Header
-            html += '<thead><tr style="background: #f8fafc;">';
-            html += '<th style="min-width: 120px; text-align: left; padding: 8px 10px; border-bottom: 2px solid #e5e7eb;">Mjesec</th>';
-            SORT_KOLONE_HEADER.forEach(function(s) {
-                html += '<th style="min-width: 60px; font-size: 10px; text-align: right; white-space: nowrap; padding: 8px 6px; border-bottom: 2px solid #e5e7eb;">' + s + '</th>';
+            var grand = {}; SORT_KOLONE.forEach(function(s) { grand[s] = 0; }); var grandU = 0;
+            keys.forEach(function(key) {
+                var md = monthlyData[key];
+                var label = getMonthName(md.month) + (md.year !== thisYear ? ' ' + md.year : '');
+                var tek = md.year === thisYear && md.month === thisMonth - 1 ? ' ot-cur-row' : '';
+                html += '<tr class="' + tek.trim() + '"><td class="ot-first">' + label + '</td>';
+                SORT_KOLONE.forEach(function(s) { var v = md.sort[s] || 0; grand[s] += v; html += cell(v, sortimentColClass(s)); });
+                var u = md.ukupno || 0; grandU += u;
+                html += cell(u, 'ot-total') + '</tr>';
             });
-            html += '<th style="min-width: 75px; text-align: right; font-size: 10px; white-space: nowrap; padding: 8px 6px; border-bottom: 2px solid #e5e7eb;">UKUPNO Č+L</th>';
-            html += '</tr></thead>';
-
-            // Body
-            html += '<tbody>';
-            var grandTotals = {};
-            SORT_KOLONE.forEach(function(s) { grandTotals[s] = 0; });
-            grandTotals['ukupno'] = 0;
-
-            keys.forEach(function(key, rowIndex) {
-                var monthData = monthlyData[key];
-                var rowBg = rowIndex % 2 === 0 ? '#ffffff' : '#f9fafb';
-                var monthLabel = getMonthName(monthData.month);
-                if (monthData.year !== thisYear) {
-                    monthLabel += ' ' + monthData.year;
-                }
-
-                html += '<tr style="background: ' + rowBg + ';">';
-                html += '<td style="font-weight: 600; padding: 7px 10px; color: #374151;">' + monthLabel + '</td>';
-
-                SORT_KOLONE.forEach(function(s) {
-                    var val = monthData.sort[s] || 0;
-                    grandTotals[s] += val;
-                    html += '<td style="text-align: right; font-family: \'Courier New\', monospace; font-size: 11px; padding: 7px 6px; color: ' + (val > 0 ? '#1f2937' : '#d1d5db') + ';">' + (val > 0 ? val.toFixed(2) : '-') + '</td>';
-                });
-
-                var ukupno = monthData.ukupno || 0;
-                grandTotals['ukupno'] += ukupno;
-                html += '<td style="text-align: right; font-family: \'Courier New\', monospace; font-weight: 700; padding: 7px 6px; color: ' + accentColor + ';">' + (ukupno > 0 ? ukupno.toFixed(2) : '-') + '</td>';
-                html += '</tr>';
-            });
-
-            // UKUPNO row
-            html += '<tr style="background: ' + accentColor + '; color: white; border-top: 2px solid ' + accentColor + ';">';
-            html += '<td style="font-weight: 700; padding: 8px 10px;">UKUPNO</td>';
-            SORT_KOLONE.forEach(function(s) {
-                var val = grandTotals[s];
-                html += '<td style="text-align: right; font-family: \'Courier New\', monospace; font-size: 11px; font-weight: 700; padding: 8px 6px;">' + (val > 0 ? val.toFixed(2) : '-') + '</td>';
-            });
-            html += '<td style="text-align: right; font-family: \'Courier New\', monospace; font-weight: 700; padding: 8px 6px;">' + (grandTotals['ukupno'] > 0 ? grandTotals['ukupno'].toFixed(2) : '-') + '</td>';
-            html += '</tr>';
-
-            html += '</tbody></table></div>';
+            html += '<tr class="sum-row"><td class="ot-first">UKUPNO</td>';
+            SORT_KOLONE.forEach(function(s) { html += cell(grand[s], sortimentColClass(s)); });
+            html += cell(grandU, 'ot-total') + '</tr></tbody></table></div></div>';
             return html;
         }
 
@@ -4697,29 +4361,92 @@ try {
         }
 
         // Separate render function for primaci
+// Tabele sa sortimentima: debela granica iza Σ ČETINARI (četinari | lišćari) i skrivanje kolona koje su nula
+        // u cijeloj tabeli (dugme "Prikaži sve sortimente"). Radi nad već iscrtanom tabelom.
+        function otSortimentiTabela(table) {
+            if (!table) return;
+            table.classList.add('ot-sortimenti');
+            table.querySelectorAll('.ot-nula, .grp-end').forEach(e => e.classList.remove('ot-nula', 'grp-end'));
+            const colOf = cell => { let c = 0, p = cell.previousElementSibling; while (p) { c += p.colSpan || 1; p = p.previousElementSibling; } return c; };
+            const ths = Array.from(table.querySelectorAll('thead th'));
+            const sortCols = new Set(), totalCols = new Set();
+            let grpEnd = -1;
+            ths.forEach(th => {
+                const c = colOf(th);
+                if (/col-(cetinari|liscari|sveukupno)/.test(th.className)) {
+                    sortCols.add(c);
+                    if (/is-(total|subtotal)|col-sveukupno/.test(th.className)) totalCols.add(c);
+                }
+                if (/^(Σ\s*Č|ČETINARI)/.test(th.textContent.trim())) grpEnd = c;
+            });
+            const rows = Array.from(table.querySelectorAll('tbody tr, tfoot tr')).filter(r => !r.classList.contains('ot-day'));
+            const jeNula = t => { t = t.trim(); return t === '' || t === '-' || t === '–' || /^-?0+([.,]0+)?$/.test(t); };
+            const nenula = new Set();
+            rows.forEach(r => Array.from(r.cells).forEach(td => { const c = colOf(td); if (sortCols.has(c) && !jeNula(td.textContent)) nenula.add(c); }));
+            let skriveno = 0;
+            const sakrij = new Set();
+            sortCols.forEach(c => { if (!totalCols.has(c) && !nenula.has(c)) { sakrij.add(c); skriveno++; } });
+            [...ths, ...rows.flatMap(r => Array.from(r.cells))].forEach(cell => {
+                const c = colOf(cell);
+                if (sakrij.has(c)) cell.classList.add('ot-nula');
+                if (c === grpEnd) cell.classList.add('grp-end');
+            });
+            // Dugme (jednom po tabeli)
+            let tools = table.__otTools;
+            if (!tools) {
+                tools = document.createElement('div');
+                tools.className = 'ot-dt-tools';
+                tools.innerHTML = '<button type="button" class="sz-allcols"></button>';
+                const wrap = table.closest('.ot-scroll, .iz-scroll, .oc-scroll') || table;
+                wrap.parentNode.insertBefore(tools, wrap);
+                tools.firstChild.onclick = () => { table.classList.toggle('ot-all'); otSortimentiTabela(table); };
+                table.__otTools = tools;
+            }
+            const btn = tools.firstChild;
+            tools.style.display = skriveno ? '' : 'none';
+            btn.textContent = table.classList.contains('ot-all') ? 'Samo sortimenti s količinom' : `Prikaži sve sortimente (+${skriveno})`;
+        }
+
         // Zajednička matrica "red × 12 mjeseci + ukupno" (Sječa i Otprema podtabovi)
         function renderMjesecnaMatrica(headId, bodyId, o) {
             const curMonth = new Date().getMonth();
             const cur = i => i === curMonth ? ' cur' : '';
             const fmt = o.fmt || (v => v.toFixed(2));
-            const cell = (v, i) => {
+            const nums = r => r.cells.map(c => Number(c) || 0);
+            const maxCell = Math.max(0, ...o.rows.flatMap(nums));
+            const grand = o.rows.reduce((a, r) => a + (r.totalNum || 0), 0);
+            // Rang (🥇🥈🥉) i "najbolji" red računaju se po ukupnom (totalNum)
+            const poUkupnom = o.rows.map((r, i) => ({ i, t: r.totalNum || 0 })).filter(x => x.t > 0).sort((a, b) => b.t - a.t);
+            const medalja = {};
+            if (o.medals) poUkupnom.slice(0, 3).forEach((x, k) => { medalja[x.i] = ['🥇', '🥈', '🥉'][k]; });
+            const bestIdx = o.best && poUkupnom.length ? poUkupnom[0].i : -1;
+
+            const cell = (v, i, rowMax) => {
                 const n = Number(v) || 0;
-                return n > 0 ? `<td class="num${cur(i)}">${fmt(n)}</td>` : `<td class="num zero${cur(i)}">-</td>`;
+                if (n <= 0) return `<td class="num zero${cur(i)}">-</td>`;
+                const heat = o.heat !== false && maxCell > 0 ? ` style="--h:${(n / maxCell).toFixed(2)}"` : '';
+                const peak = o.peak && n === rowMax ? ' ot-peak' : '';
+                return `<td class="num${cur(i)}${peak}"${heat}>${fmt(n)}</td>`;
             };
             document.getElementById(headId).innerHTML = `<tr>
                 <th class="ot-first">${o.first}</th>
                 ${o.mjeseci.map((m, i) => `<th class="num${cur(i)}">${escapeHtml(String(m))}</th>`).join('')}
                 <th class="num ot-total">${o.totalHead}</th>
             </tr>`;
-            const rows = o.rows.map(r => `<tr>
-                <td class="ot-first">${escapeHtml(r.naziv || '-')}</td>
-                ${r.cells.map(cell).join('')}
-                <td class="num ot-total">${r.total}</td>
-            </tr>`).join('');
+            const rows = o.rows.map((r, ri) => {
+                const rowMax = Math.max(0, ...nums(r));
+                const udio = o.share && grand > 0 && (r.totalNum || 0) > 0 ? (r.totalNum / grand * 100) : 0;
+                const bar = udio > 0 ? `<div class="ot-share" title="${udio.toFixed(1)}% ukupnog"><span style="width:${Math.max(3, udio).toFixed(1)}%"></span></div>` : '';
+                return `<tr>
+                    <td class="ot-first">${medalja[ri] ? medalja[ri] + ' ' : ''}${escapeHtml(r.naziv || '-')}</td>
+                    ${r.cells.map((c, i) => cell(c, i, rowMax)).join('')}
+                    <td class="num ot-total${ri === bestIdx ? ' ot-best' : ''}">${r.total}${bar}</td>
+                </tr>`;
+            }).join('');
             const t = o.totalRow;
             const totalHtml = t ? `<tr class="sum-row">
                 <td class="ot-first">${t.label}</td>
-                ${t.cells.map(cell).join('')}
+                ${t.cells.map((c, i) => { const n = Number(c) || 0; return n > 0 ? `<td class="num${cur(i)}">${fmt(n)}</td>` : `<td class="num zero${cur(i)}">-</td>`; }).join('')}
                 <td class="num ot-total">${t.total}</td>
             </tr>` : '';
             document.getElementById(bodyId).innerHTML = rows + totalHtml;
@@ -4752,7 +4479,8 @@ try {
             });
             renderMjesecnaMatrica('primaci-header', 'primaci-body', {
                 first: '👷 Primač', mjeseci: data.mjeseci, totalHead: 'Ukupno',
-                rows: data.primaci.map(p => ({ naziv: p.primac, cells: mj(p), total: num(p.ukupno).toFixed(2) + ' m³' })),
+                heat: true, share: true, medals: true,
+                rows: data.primaci.map(p => ({ naziv: p.primac, cells: mj(p), total: num(p.ukupno).toFixed(2) + ' m³', totalNum: num(p.ukupno) })),
                 totalRow: { label: 'UKUPNO', cells: monthTotals, total: grandTotal.toFixed(2) + ' m³' }
             });
 
@@ -4767,11 +4495,11 @@ try {
                     tk += v; td += d;
                     return d > 0 ? v / d : 0;
                 });
-                return { naziv: p.primac, cells, total: (td > 0 ? tk / td : 0).toFixed(2) + ' m³/dan' };
+                return { naziv: p.primac, cells, total: (td > 0 ? tk / td : 0).toFixed(2) + ' m³/dan', totalNum: td > 0 ? tk / td : 0 };
             });
             const allK = sumK.reduce((a, b) => a + b, 0), allD = sumD.reduce((a, b) => a + b, 0);
             renderMjesecnaMatrica('primaci-prosjek-header', 'primaci-prosjek-body', {
-                first: '👷 Primač', mjeseci: data.mjeseci, totalHead: 'Prosjek', rows: prosjekRows,
+                first: '👷 Primač', mjeseci: data.mjeseci, totalHead: 'Prosjek', rows: prosjekRows, best: true,
                 totalRow: { label: 'PROSJEK', cells: sumK.map((k, i) => sumD[i] > 0 ? k / sumD[i] : 0), total: (allD > 0 ? allK / allD : 0).toFixed(2) + ' m³/dan' }
             });
 
@@ -4896,50 +4624,17 @@ try {
             }
 
             const num = v => (v != null && !isNaN(v)) ? Number(v) : 0;
+            const mj = o => Array.isArray(o.mjeseci) ? o.mjeseci.map(num) : new Array(12).fill(0);
             const monthTotals = new Array(12).fill(0);
             let grandTotal = 0;
-            let maxCell = 0;
-            data.otpremaci.forEach(o => {
-                (Array.isArray(o.mjeseci) ? o.mjeseci : []).forEach((val, idx) => {
-                    monthTotals[idx] += num(val);
-                    maxCell = Math.max(maxCell, num(val));
-                });
-                grandTotal += num(o.ukupno);
+            data.otpremaci.forEach(o => { mj(o).forEach((v, i) => monthTotals[i] += v); grandTotal += num(o.ukupno); });
+
+            // Isti prikaz kao Sječa: heatmap, udio u ukupnom, 🥇🥈🥉, tekući mjesec istaknut
+            renderMjesecnaMatrica('otpremaci-header', 'otpremaci-body', {
+                first: '🚛 Otpremač', mjeseci: data.mjeseci, totalHead: 'Ukupno', heat: true, share: true, medals: true,
+                rows: data.otpremaci.map(o => ({ naziv: o.otpremac, cells: mj(o), total: num(o.ukupno).toFixed(2) + ' m³', totalNum: num(o.ukupno) })),
+                totalRow: { label: 'UKUPNO', cells: monthTotals, total: grandTotal.toFixed(2) + ' m³' }
             });
-
-            const curMonth = new Date().getMonth();
-            const cur = idx => idx === curMonth ? ' cur' : '';
-
-            document.getElementById('otpremaci-header').innerHTML = `
-                <tr>
-                    <th class="ot-first">🚛 Otpremač</th>
-                    ${data.mjeseci.map((m, idx) => `<th class="num${cur(idx)}">${escapeHtml(String(m))}</th>`).join('')}
-                    <th class="num ot-total">Ukupno</th>
-                </tr>`;
-
-            const rows = data.otpremaci.map(o => {
-                const vals = Array.isArray(o.mjeseci) ? o.mjeseci : new Array(12).fill(0);
-                const cells = vals.map((v, idx) => {
-                    const n = num(v);
-                    const heat = maxCell > 0 ? (n / maxCell).toFixed(2) : 0;
-                    return n > 0
-                        ? `<td class="num${cur(idx)}" style="--h:${heat}">${n.toFixed(2)}</td>`
-                        : `<td class="num zero${cur(idx)}">-</td>`;
-                }).join('');
-                return `<tr>
-                    <td class="ot-first">${escapeHtml(o.otpremac || '-')}</td>
-                    ${cells}
-                    <td class="num ot-total">${num(o.ukupno).toFixed(2)} m³</td>
-                </tr>`;
-            }).join('');
-
-            const totalsRow = `<tr class="sum-row">
-                <td class="ot-first">UKUPNO</td>
-                ${monthTotals.map((t, idx) => `<td class="num${cur(idx)}">${t > 0 ? t.toFixed(2) : '-'}</td>`).join('')}
-                <td class="num ot-total">${grandTotal.toFixed(2)} m³</td>
-            </tr>`;
-
-            document.getElementById('otpremaci-body').innerHTML = rows + totalsRow;
 
             if (!isActiveTab('otpremaci')) return;
             document.getElementById('loading-screen').classList.add('hidden');
@@ -5015,14 +4710,14 @@ try {
                     const totals = {};
                     sortimenti.forEach(s => totals[s] = 0);
 
-                    html += `<tr class="ot-day"><td colspan="${colSpan}">📅 ${escapeHtml(datum)} <span>${dayName(datum)}</span></td></tr>`;
+                    html += `<tr class="ot-day" data-d="${escapeHtml(datum)}" title="Klik: sklopi/otvori dan"><td colspan="${colSpan}">📅 ${escapeHtml(datum)} <span>${dayName(datum)}</span></td></tr>`;
                     rows.forEach(row => {
                         sortimenti.forEach(s => {
                             const v = row.sortimenti[s] || 0;
                             totals[s] += v;
                             grand[s] += v;
                         });
-                        html += `<tr class="ot-row">
+                        html += `<tr class="ot-row" data-d="${escapeHtml(datum)}">
                             <td class="ot-first">${escapeHtml(row.odjel || '-')}</td>
                             <td>${escapeHtml(row.primac || '-')}</td>
                             ${sortimenti.map(s => cell(row.sortimenti[s] || 0, sortimentColClass(s))).join('')}
@@ -5039,12 +4734,93 @@ try {
                     ${sortimenti.map(s => cell(grand[s], sortimentColClass(s))).join('')}
                 </tr>`;
                 body.innerHTML = html;
+                _primaciDaniInit(body);
+                otSortimentiTabela(document.getElementById('primaci-daily-table'));
                 if (typeof filterPrimaciDailyTable === 'function') filterPrimaciDailyTable();
             } catch (error) {
                 console.error('Error in loadPrimaciDaily:', error);
                 head.innerHTML = '';
                 body.innerHTML = emptyRow('Greška pri učitavanju: ' + escapeHtml(error.message), true);
             }
+        }
+
+        // Sječa po danima: sklapanje dana, mjesec ◀ ▶, visina zaglavlja za fiksna zaglavlja dana
+        function _primaciDaniInit(body) {
+            const table = body.closest('table');
+            const th = table.querySelector('thead');
+            if (th) table.style.setProperty('--ot-head-h', th.offsetHeight + 'px');
+            body.onclick = e => {
+                const tr = e.target.closest('tr.ot-day');
+                if (!tr) return;
+                _primaciDanSklopi(body, tr, tr.classList.toggle('ot-closed'));
+                _primaciSklopiLabel();
+            };
+            // Sačuvano stanje "sve sklopljeno" važi i nakon promjene mjeseca
+            if (window._primaciSveSklopljeno) body.querySelectorAll('tr.ot-day').forEach(tr => { tr.classList.add('ot-closed'); _primaciDanSklopi(body, tr, true); });
+            _primaciSklopiLabel();
+        }
+        function _primaciDanSklopi(body, dayRow, sklopljen) {
+            const d = dayRow.dataset.d;
+            body.querySelectorAll('tr.ot-row').forEach(r => { if (r.dataset.d === d) r.classList.toggle('ot-hid', sklopljen); });
+        }
+        function _primaciSklopiLabel() {
+            const b = document.getElementById('primaci-dani-sklopi');
+            const body = document.getElementById('primaci-daily-body');
+            if (!b || !body) return;
+            const dani = body.querySelectorAll('tr.ot-day');
+            const sviSklopljeni = dani.length > 0 && body.querySelectorAll('tr.ot-day.ot-closed').length === dani.length;
+            b.textContent = sviSklopljeni ? '▾ Otvori sve dane' : '▸ Sklopi sve dane';
+        }
+        function primaciDaniSklopiSve() {
+            const body = document.getElementById('primaci-daily-body');
+            if (!body) return;
+            const dani = Array.from(body.querySelectorAll('tr.ot-day'));
+            const sklopi = !(dani.length > 0 && dani.every(tr => tr.classList.contains('ot-closed')));
+            window._primaciSveSklopljeno = sklopi;
+            dani.forEach(tr => { tr.classList.toggle('ot-closed', sklopi); _primaciDanSklopi(body, tr, sklopi); });
+            _primaciSklopiLabel();
+        }
+        function primaciMjesecStep(d) {
+            const sel = document.getElementById('primaci-month-select');
+            if (!sel) return;
+            const v = d === 0 ? new Date().getMonth() : Math.min(11, Math.max(0, (parseInt(sel.value, 10) || 0) + d));
+            sel.value = v;
+            loadPrimaciDaily(v);
+        }
+
+        // Sklapanje dana u tabeli (zaglavlje dana klik / dugme "Sklopi sve dane"); stanje se pamti po dugmetu
+        const _otDaniSklopljeno = {};
+        function otDaniInit(table, body, btnId) {
+            if (!table || !body) return;
+            const th = table.querySelector('thead');
+            if (th) table.style.setProperty('--ot-head-h', th.offsetHeight + 'px');
+            const sklopi = (tr, zatvori) => body.querySelectorAll('tr.ot-row').forEach(r => { if (r.dataset.d === tr.dataset.d) r.classList.toggle('ot-hid', zatvori); });
+            const label = () => {
+                const b = document.getElementById(btnId); if (!b) return;
+                const dani = body.querySelectorAll('tr.ot-day');
+                const svi = dani.length > 0 && body.querySelectorAll('tr.ot-day.ot-closed').length === dani.length;
+                b.textContent = svi ? '▾ Otvori sve dane' : '▸ Sklopi sve dane';
+            };
+            body.onclick = e => { const tr = e.target.closest('tr.ot-day'); if (!tr) return; sklopi(tr, tr.classList.toggle('ot-closed')); label(); };
+            const btn = document.getElementById(btnId);
+            if (btn) btn.onclick = () => {
+                const dani = Array.from(body.querySelectorAll('tr.ot-day'));
+                const zatvori = !dani.every(tr => tr.classList.contains('ot-closed'));
+                _otDaniSklopljeno[btnId] = zatvori;
+                dani.forEach(tr => { tr.classList.toggle('ot-closed', zatvori); sklopi(tr, zatvori); });
+                label();
+            };
+            if (_otDaniSklopljeno[btnId]) body.querySelectorAll('tr.ot-day').forEach(tr => { tr.classList.add('ot-closed'); sklopi(tr, true); });
+            label();
+        }
+
+        // ◀ ▶ / "Tekući mjesec" za izbornik mjeseca (id izbornika, funkcija učitavanja, korak; 0 = tekući)
+        function mjesecStep(selectId, loader, d) {
+            const sel = document.getElementById(selectId);
+            if (!sel) return;
+            const v = d === 0 ? new Date().getMonth() : Math.min(11, Math.max(0, (parseInt(sel.value, 10) || 0) + d));
+            sel.value = v;
+            loader(v);
         }
 
         // Load otpremaci daily data (for selected month)
@@ -5110,14 +4886,14 @@ try {
                     const totals = {};
                     sortimenti.forEach(s => totals[s] = 0);
 
-                    html += `<tr class="ot-day"><td colspan="${colSpan}">📅 ${escapeHtml(datum)} <span>${dayName(datum)}</span></td></tr>`;
+                    html += `<tr class="ot-day" data-d="${escapeHtml(datum)}" title="Klik: sklopi/otvori dan"><td colspan="${colSpan}">📅 ${escapeHtml(datum)} <span>${dayName(datum)}</span></td></tr>`;
                     rows.forEach(row => {
                         sortimenti.forEach(s => {
                             const v = row.sortimenti[s] || 0;
                             totals[s] += v;
                             grand[s] += v;
                         });
-                        html += `<tr class="ot-row">
+                        html += `<tr class="ot-row" data-d="${escapeHtml(datum)}">
                             <td class="ot-first">${escapeHtml(row.odjel || '-')}</td>
                             <td>${escapeHtml(row.otpremac || '-')}</td>
                             <td>${escapeHtml(row.kupac || '-')}</td>
@@ -5135,6 +4911,8 @@ try {
                     ${sortimenti.map(s => cell(grand[s], sortimentColClass(s))).join('')}
                 </tr>`;
                 body.innerHTML = html;
+                otDaniInit(document.getElementById('otpremaci-daily-table'), body, 'otpremaci-dani-sklopi');
+                otSortimentiTabela(document.getElementById('otpremaci-daily-table'));
                 if (typeof filterOtremaciDailyTable === 'function') filterOtremaciDailyTable();
             } catch (error) {
                 console.error('Error in loadOtremaciDaily:', error);
@@ -5178,7 +4956,8 @@ try {
                 });
                 renderMjesecnaMatrica('primaci-radilista-header', 'primaci-radilista-body', {
                     first: '🏗️ Radilište', mjeseci, totalHead: 'Ukupno',
-                    rows: data.radilista.map(r => ({ naziv: r.naziv, cells: r.mjeseci, total: (r.ukupno || 0).toFixed(2) })),
+                    share: true, peak: true,
+                    rows: data.radilista.map(r => ({ naziv: r.naziv, cells: r.mjeseci, total: (r.ukupno || 0).toFixed(2), totalNum: r.ukupno || 0 })),
                     totalRow: { label: 'UKUPNO', cells: monthSum, total: allSum.toFixed(2) }
                 });
 
@@ -5203,6 +4982,7 @@ try {
                 recap += `<tr class="sum-row"><td class="ot-first">UKUPNO</td>
                     ${sort.map(s => cell(sortSum[s], sortimentColClass(s))).join('')}</tr>`;
                 document.getElementById('primaci-radilista-recap-body').innerHTML = recap;
+                otSortimentiTabela(document.getElementById('primaci-radilista-recap'));
             } catch (error) {
                 console.error('Error in loadPrimaciByRadiliste:', error);
                 head.innerHTML = '';
@@ -5322,6 +5102,7 @@ try {
                     return `<td class="right">${f2(v)}</td>`;
                 }).join('')}</tr>`;
                 document.getElementById('primaci-izvodjaci-recap-body').innerHTML = recapBodyHTML;
+                otSortimentiTabela(document.getElementById('primaci-izvodjaci-recap'));
 
             } catch (error) {
                 console.error('Error in loadPrimaciByIzvodjac:', error);
@@ -5860,29 +5641,60 @@ try {
                 '</div></div>';
         }
 
+        // Poslovođa vidi samo svoja radilišta (isti kriterij kao ostali poslovođa tabovi:
+        // poklapanje naziva radilišta bez obzira na velika/mala slova). Ostale uloge: bez filtera.
+        function filterRadilistaPoslovodje(data) {
+            const mine = (typeof getPoslovodjaRadilista === 'function' ? getPoslovodjaRadilista() : []).map(r => String(r).toUpperCase().trim());
+            if (!mine.length || !data || !data.radilista) return data;
+            return Object.assign({}, data, { radilista: data.radilista.filter(r => mine.includes(String(r.naziv || '').toUpperCase().trim())) });
+        }
+
+        // Poslovođa → Mjesečni izvještaj: podtabovi Primači / Otpremači
+        const POSL_MJ = {
+            primaci:   { view: 'posl-mj-primaci-view',   select: 'posl-mj-primaci-month',   box: 'posl-mj-primaci-container',   load: m => loadPrimaciSortimentiByPrimac(m, 'posl-mj-primaci-container') },
+            otpremaci: { view: 'posl-mj-otpremaci-view', select: 'posl-mj-otpremaci-month', box: 'posl-mj-otpremaci-container', load: m => loadOtremaciSortimentiByOtpremac(m, 'posl-mj-otpremaci-container') },
+        };
+        function poslMjesecniSubtab(which, btn) {
+            Object.keys(POSL_MJ).forEach(k => document.getElementById(POSL_MJ[k].view).classList.toggle('hidden', k !== which));
+            document.querySelectorAll('#poslovodja-mjesecni-content .submenu-tab').forEach(b => b.classList.toggle('active', b.dataset.sub === which));
+            const c = POSL_MJ[which];
+            const sel = document.getElementById(c.select);
+            if (sel && !document.getElementById(c.box).innerHTML.trim()) { sel.value = new Date().getMonth(); c.load(sel.value); }
+        }
+        function poslMjesecniStep(which, d) { mjesecStep(POSL_MJ[which].select, POSL_MJ[which].load, d); }
+        function loadPoslovodjaMjesecni() {
+            document.getElementById('poslovodja-mjesecni-content').classList.remove('hidden');
+            const rl = document.getElementById('poslovodja-radilista-list-mj');
+            if (rl && typeof getPoslovodjaRadilista === 'function') rl.textContent = getPoslovodjaRadilista().join(', ');
+            Object.keys(POSL_MJ).forEach(k => { document.getElementById(POSL_MJ[k].box).innerHTML = ''; });
+            poslMjesecniSubtab('primaci');
+        }
+
         // Load primaci sortimenti by primac (grupisano po radilištu, za odabrani mjesec)
-        async function loadPrimaciSortimentiByPrimac(selectedMonth) {
+        async function loadPrimaciSortimentiByPrimac(selectedMonth, containerId) {
             const year = new Date().getFullYear();
             const month = parseInt(selectedMonth !== undefined ? selectedMonth : new Date().getMonth());
             const cacheKey = `cache_primaci_sort_primac_${year}_${month}`;
             const url = buildApiUrl('primaci-sortimenti-by-primac', { year, month });
 
-            const container = document.getElementById('primaci-sortimenti-primac-container');
+            const container = document.getElementById(containerId || 'primaci-sortimenti-primac-container');
             container.innerHTML = '<div style="text-align:center;padding:40px;color:#4b5563;">⏳ Učitavam...</div>';
 
             try {
                 const data = await fetchWithCache(url, cacheKey, false, 180000);
                 if (data.error) throw new Error(data.error);
-                renderPrimaciSortimentiByPrimac(data, month, year);
+                if (containerId && typeof renderPoslovodjaMjesecni === 'function') renderPoslovodjaMjesecni(filterRadilistaPoslovodje(data), month, year, containerId, 'primaci');
+                else renderPrimaciSortimentiByPrimac(data, month, year, containerId);
             } catch (err) {
                 console.error('Error in loadPrimaciSortimentiByPrimac:', err);
                 container.innerHTML = `<p style="color:#dc2626;text-align:center;padding:40px;">Greška: ${err.message}</p>`;
             }
         }
 
-        function renderPrimaciSortimentiByPrimac(data, month, year) {
+        function renderPrimaciSortimentiByPrimac(data, month, year, containerId) {
             const MJESECI_NAZIVI = ['Januar','Februar','Mart','April','Maj','Juni','Juli','August','Septembar','Oktobar','Novembar','Decembar'];
-            const container = document.getElementById('primaci-sortimenti-primac-container');
+            const container = document.getElementById(containerId || 'primaci-sortimenti-primac-container');
+            if (containerId) data = filterRadilistaPoslovodje(data);
 
             if (!data.radilista || data.radilista.length === 0) {
                 container.innerHTML = `<div class="ot-empty">Nema podataka za ${MJESECI_NAZIVI[month]} ${year}.</div>`;
@@ -5894,7 +5706,7 @@ try {
                 ? `<td class="num ${sortimentColClass(s)}">${v.toFixed(2)}</td>`
                 : `<td class="num zero ${sortimentColClass(s)}">-</td>`;
 
-            container.innerHTML = data.radilista.map(radiliste => {
+            container.innerHTML = data.radilista.map((radiliste, ri) => {
                 const ukupno = Array(sortNazivi.length).fill(0);
                 const rows = radiliste.primaci.map(primac => `<tr>
                     <td class="ot-first">${escapeHtml(primac.naziv)}</td>
@@ -5903,8 +5715,9 @@ try {
                         return cell(val, sortNazivi[j]);
                     }).join('')}
                 </tr>`).join('');
-                return `<section class="ot-rad">
-                    <h3 class="ot-rad-title">🏗️ ${escapeHtml(radiliste.naziv)}</h3>
+                // Sklopiva kartica po radilištu: prva otvorena, a naslov uvijek pokazuje ukupno radilišta
+                return `<details class="ot-rad ot-rad-det"${ri === 0 ? ' open' : ''}>
+                    <summary class="ot-rad-title"><span class="sz-arrow">▶</span> 🏗️ ${escapeHtml(radiliste.naziv)}<b>${(ukupno[ukupno.length - 1] || 0).toFixed(2)} m³</b></summary>
                     <div class="ot-scroll">
                         <table class="ot-table">
                             <thead><tr>
@@ -5917,33 +5730,36 @@ try {
                             </tbody>
                         </table>
                     </div>
-                </section>`;
+                </details>`;
             }).join('');
+            container.querySelectorAll('table.ot-table').forEach(otSortimentiTabela);
         }
 
         // Load otpremaci sortimenti by otpremac (grupisano po radilištu, za odabrani mjesec)
-        async function loadOtremaciSortimentiByOtpremac(selectedMonth) {
+        async function loadOtremaciSortimentiByOtpremac(selectedMonth, containerId) {
             const year = new Date().getFullYear();
             const month = parseInt(selectedMonth !== undefined ? selectedMonth : new Date().getMonth());
             const cacheKey = `cache_otpremaci_sort_otpremac_${year}_${month}`;
             const url = buildApiUrl('otpremaci-sortimenti-by-otpremac', { year, month });
 
-            const container = document.getElementById('otpremaci-sortimenti-otpremac-container');
+            const container = document.getElementById(containerId || 'otpremaci-sortimenti-otpremac-container');
             container.innerHTML = '<div style="text-align:center;padding:40px;color:#4b5563;">⏳ Učitavam...</div>';
 
             try {
                 const data = await fetchWithCache(url, cacheKey, false, 180000);
                 if (data.error) throw new Error(data.error);
-                renderOtremaciSortimentiByOtpremac(data, month, year);
+                if (containerId && typeof renderPoslovodjaMjesecni === 'function') renderPoslovodjaMjesecni(filterRadilistaPoslovodje(data), month, year, containerId, 'otpremaci');
+                else renderOtremaciSortimentiByOtpremac(data, month, year, containerId);
             } catch (err) {
                 console.error('Error in loadOtremaciSortimentiByOtpremac:', err);
                 container.innerHTML = `<p style="color:#dc2626;text-align:center;padding:40px;">Greška: ${err.message}</p>`;
             }
         }
 
-        function renderOtremaciSortimentiByOtpremac(data, month, year) {
+        function renderOtremaciSortimentiByOtpremac(data, month, year, containerId) {
             const MJESECI_NAZIVI = ['Januar','Februar','Mart','April','Maj','Juni','Juli','August','Septembar','Oktobar','Novembar','Decembar'];
-            const container = document.getElementById('otpremaci-sortimenti-otpremac-container');
+            const container = document.getElementById(containerId || 'otpremaci-sortimenti-otpremac-container');
+            if (containerId) data = filterRadilistaPoslovodje(data);
 
             if (!data.radilista || data.radilista.length === 0) {
                 container.innerHTML = `<div class="ot-empty">Nema podataka za ${MJESECI_NAZIVI[month]} ${year}.</div>`;
@@ -5955,7 +5771,7 @@ try {
             const withClass = (s, j) => (td) => td.replace('<td class="', `<td class="${sortimentColClass(s)} `);
 
             let html = '';
-            data.radilista.forEach(radiliste => {
+            data.radilista.forEach((radiliste, ri) => {
                 const ukupno = Array(sortNazivi.length).fill(0);
                 const rows = radiliste.otpremaci.map(otpremac => `<tr>
                     <td class="ot-first">${escapeHtml(otpremac.naziv)}</td>
@@ -5965,8 +5781,8 @@ try {
                     }).join('')}
                 </tr>`).join('');
 
-                html += `<section class="ot-rad">
-                    <h3 class="ot-rad-title">🏗️ ${escapeHtml(radiliste.naziv)}</h3>
+                html += `<details class="ot-rad ot-rad-det"${ri === 0 ? ' open' : ''}>
+                    <summary class="ot-rad-title"><span class="sz-arrow">▶</span> 🏗️ ${escapeHtml(radiliste.naziv)}<b>${(ukupno[ukupno.length - 1] || 0).toFixed(2)} m³</b></summary>
                     <div class="ot-scroll">
                         <table class="ot-table">
                             <thead><tr>
@@ -5979,10 +5795,11 @@ try {
                             </tbody>
                         </table>
                     </div>
-                </section>`;
+                </details>`;
             });
 
             container.innerHTML = html;
+            container.querySelectorAll('table.ot-table').forEach(otSortimentiTabela);
         }
 
         // Load otpremaci by radiliste
@@ -6008,34 +5825,18 @@ try {
                 }
 
                 const mjeseci = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec'];
-                const curMonth = new Date().getMonth();
-                const cur = idx => idx === curMonth ? ' cur' : '';
+                const monthSum = new Array(12).fill(0);
+                let allSum = 0;
+                data.radilista.forEach(r => { r.mjeseci.forEach((v, i) => monthSum[i] += v || 0); allSum += r.ukupno || 0; });
+                renderMjesecnaMatrica('otpremaci-radilista-header', 'otpremaci-radilista-body', {
+                    first: '🏗️ Radilište', mjeseci, totalHead: 'Ukupno', share: true, peak: true,
+                    rows: data.radilista.map(r => ({ naziv: r.naziv, cells: r.mjeseci, total: (r.ukupno || 0).toFixed(2), totalNum: r.ukupno || 0 })),
+                    totalRow: { label: 'UKUPNO', cells: monthSum, total: allSum.toFixed(2) }
+                });
+
                 const cell = (v, extra) => v > 0
                     ? `<td class="num ${extra || ''}">${v.toFixed(2)}</td>`
                     : `<td class="num zero ${extra || ''}">-</td>`;
-
-                head.innerHTML = `<tr>
-                    <th class="ot-first">Radilište</th>
-                    ${mjeseci.map((m, i) => `<th class="num${cur(i)}">${m}</th>`).join('')}
-                    <th class="num ot-total">Ukupno</th>
-                </tr>`;
-
-                const monthSum = new Array(12).fill(0);
-                let allSum = 0;
-                let rows = data.radilista.map(r => {
-                    r.mjeseci.forEach((v, i) => monthSum[i] += v || 0);
-                    allSum += r.ukupno || 0;
-                    return `<tr>
-                        <td class="ot-first">${escapeHtml(r.naziv)}</td>
-                        ${r.mjeseci.map((v, i) => cell(v || 0, cur(i))).join('')}
-                        <td class="num ot-total">${(r.ukupno || 0).toFixed(2)}</td>
-                    </tr>`;
-                }).join('');
-                rows += `<tr class="sum-row"><td class="ot-first">UKUPNO</td>
-                    ${monthSum.map((v, i) => cell(v, cur(i))).join('')}
-                    <td class="num ot-total">${allSum.toFixed(2)}</td></tr>`;
-                body.innerHTML = rows;
-
                 const sort = data.sortimentiNazivi;
                 document.getElementById('otpremaci-radilista-recap-header').innerHTML = `<tr>
                     <th class="ot-first">Radilište</th>
@@ -6054,6 +5855,7 @@ try {
                 recap += `<tr class="sum-row"><td class="ot-first">UKUPNO</td>
                     ${sort.map(s => cell(sortSum[s], sortimentColClass(s))).join('')}</tr>`;
                 document.getElementById('otpremaci-radilista-recap-body').innerHTML = recap;
+                otSortimentiTabela(document.getElementById('otpremaci-radilista-recap'));
             } catch (error) {
                 console.error('Error in loadOtremaciByRadiliste:', error);
                 head.innerHTML = '';
@@ -7770,6 +7572,7 @@ try {
                 ${cols.map(s => cell(totals[s], sortimentColClass(s))).join('')}
                 <td class="num ot-total">${grandTotal.toFixed(2)}</td>
             </tr>`;
+            otSortimentiTabela(document.getElementById('otpremaci-po-kupcima-table'));
         }
 
         // Filter funkcija za otpreme po kupcima
@@ -8867,6 +8670,31 @@ try {
         var poslovodjaSortCol = null;
         var poslovodjaSortDir = 'asc';
 
+                // Dodani unosi (poslovođa): filter po tipu i pretraga; stanje se pamti i pri ponovnom iscrtavanju (sortiranje)
+        var _poslUnosiTip = '', _poslUnosiQ = '';
+        function setPoslovodjaUnosiTip(t) { _poslUnosiTip = (_poslUnosiTip === t) ? '' : t; filterPoslovodjaUnosi(); }
+        function filterPoslovodjaUnosi() {
+            var inp = document.getElementById('posl-unosi-search');
+            if (inp) _poslUnosiQ = inp.value;
+            var q = _poslUnosiQ.trim().toLowerCase();
+            var table = document.getElementById('poslovodja-unosi-table');
+            if (!table) return;
+            var vis = 0, ukupno = 0;
+            table.querySelectorAll('tbody tr').forEach(function(tr) {
+                ukupno++;
+                var ok = (!_poslUnosiTip || tr.dataset.tip === _poslUnosiTip) && (!q || tr.textContent.toLowerCase().indexOf(q) > -1);
+                tr.style.display = ok ? '' : 'none';
+                if (ok) vis++;
+            });
+            document.querySelectorAll('#posl-unosi-chips .sz-chip').forEach(function(c) {
+                var on = c.dataset.tip === _poslUnosiTip;
+                c.classList.toggle('active', on);
+                c.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            var cnt = document.getElementById('posl-unosi-count');
+            if (cnt) cnt.textContent = 'Prikazano: ' + vis + ' od ' + ukupno;
+        }
+
         function renderPoslovodjaUnosiTable(data) {
             var html = '';
 
@@ -8876,7 +8704,15 @@ try {
                 var sortimentiNazivi = data[0] && data[0].sortimenti ? Object.keys(data[0].sortimenti) : [];
                 var sc = poslovodjaSortCol, sd = poslovodjaSortDir;
 
-                html = '<div class="unosi-table-wrapper"><table class="unosi-table" id="poslovodja-unosi-table"><thead><tr>';
+                var sjCnt = 0, otCnt = 0;
+                for (var q = 0; q < data.length; q++) { if (data[q].tip === 'SJEČA') sjCnt++; else if (data[q].tip === 'OTPREMA') otCnt++; }
+                html = '<div class="ot-toolbar posl-unosi-bar"><input type="search" class="search-input" id="posl-unosi-search" placeholder="🔍 Pretraži odjel, radnika, kupca..." value="' + escapeHtml(_poslUnosiQ) + '" oninput="filterPoslovodjaUnosi()">' +
+                    '<div class="sz-chips" id="posl-unosi-chips" role="group" aria-label="Tip unosa">' +
+                    '<button type="button" class="sz-chip" data-tip="" onclick="setPoslovodjaUnosiTip(\'\')">Svi (' + data.length + ')</button>' +
+                    '<button type="button" class="sz-chip" data-tip="SJEČA" onclick="setPoslovodjaUnosiTip(\'SJEČA\')">🌲 Sječa (' + sjCnt + ')</button>' +
+                    '<button type="button" class="sz-chip" data-tip="OTPREMA" onclick="setPoslovodjaUnosiTip(\'OTPREMA\')">🚛 Otprema (' + otCnt + ')</button>' +
+                    '</div><span class="sz-count" id="posl-unosi-count"></span></div>';
+                html += '<div class="unosi-table-wrapper"><table class="unosi-table" id="poslovodja-unosi-table"><thead><tr>';
                 html += '<th class="col-freeze-1" style="min-width:80px" data-sort="tip">Tip' + unosiSortIcon('tip', sc, sd) + '</th>';
                 html += '<th class="col-freeze-2" style="min-width:95px" data-sort="datum">Datum' + unosiSortIcon('datum', sc, sd) + '</th>';
                 html += '<th data-sort="odjel">Odjel' + unosiSortIcon('odjel', sc, sd) + '</th>';
@@ -8898,7 +8734,7 @@ try {
                     var unos = data[i];
                     var badgeClass = unos.tip === 'SJEČA' ? 'badge-sjeca' : 'badge-otprema';
 
-                    html += '<tr>';
+                    html += '<tr data-tip="' + unos.tip + '">';
                     html += '<td class="col-freeze-1"><span class="badge-tip ' + badgeClass + '">' + unos.tip + '</span></td>';
                     html += '<td class="col-freeze-2 cell-datum">' + unos.datum + '</td>';
                     html += '<td class="cell-odjel">' + unos.odjel + '</td>';
@@ -8929,21 +8765,11 @@ try {
 
                 html += '</tbody></table>';
 
-                // Summary bar
-                var sjecaCount = 0, otpremaCount = 0;
-                for (var k = 0; k < data.length; k++) {
-                    if (data[k].tip === 'SJEČA') sjecaCount++;
-                    else if (data[k].tip === 'OTPREMA') otpremaCount++;
-                }
-                html += '<div class="unosi-summary">';
-                html += '<strong>' + data.length + '</strong> unosa';
-                html += '<span class="badge-tip badge-sjeca">' + sjecaCount + ' sječa</span>';
-                html += '<span class="badge-tip badge-otprema">' + otpremaCount + ' otprema</span>';
-                html += '</div>';
                 html += '</div>';
             }
 
             document.getElementById('poslovodja-unosi-container').innerHTML = html;
+            filterPoslovodjaUnosi();
 
             // Attach sort handlers
             var table = document.getElementById('poslovodja-unosi-table');
@@ -10155,6 +9981,8 @@ try {
 
             renderStanjeZalihaTabela(filtered, opts);
             renderStanjeZalihaCards(filtered, opts);
+            renderStanjeZalihaOdjeliTabela(filtered, opts);
+            _szPrimijeniView();
 
             const countEl = document.getElementById('stanje-zaliha-count');
             if (countEl && filtered.length) {
@@ -10168,11 +9996,12 @@ try {
             }
         }
 
+        const SZ_SORT_FULL = ["F/L Č","I Č","II Č","III Č","RD","TRUPCI Č","CEL.DUGA","CEL.CIJEPANA","ŠKART","Σ ČETINARI","F/L L","I L","II L","III L","TRUPCI L","OGR.DUGI","OGR.CIJEPANI","GULE","LIŠĆARI","UKUPNO Č+L"];
         function renderStanjeZalihaCards(data, opts) {
             opts = opts || {};
-            const container = document.getElementById('stanje-zaliha-container');
+            const container = document.getElementById(opts.containerId || 'stanje-zaliha-container');
             container.classList.toggle('sz-collapsed', !!opts.collapsed);
-            const countEl = document.getElementById('stanje-zaliha-count');
+            const countEl = document.getElementById(opts.countId || 'stanje-zaliha-count');
 
             if (data.length === 0) {
                 container.innerHTML = '<div class="sz-empty">Nema odjela za odabrane filtere.</div>';
@@ -10182,121 +10011,98 @@ try {
 
             // Redoslijed određuje filterStanjeZaliha (sortiranje po izboru korisnika)
             const sorted = data;
-            countEl.textContent = `Prikazano: ${sorted.length} od ${stanjeZalihaData.length} odjela`;
+            countEl.textContent = `Prikazano: ${sorted.length} od ${opts.total || stanjeZalihaData.length} odjela`;
 
-            // Sortimenti names for display (shortened for table headers)
+            // Skraćeni nazivi za zaglavlja detaljne tabele (redoslijed = stanjeZalihaSortimenti)
             const sortimentiShort = [
                 "F/L Č", "I Č", "II Č", "III Č", "RD", "TRUPCI Č",
                 "CEL.D", "CEL.C", "ŠKART", "Σ Č",
                 "F/L L", "I L", "II L", "III L", "TRUPCI L",
                 "OGR.D", "OGR.C", "GULE", "LIŠĆ", "UKUPNO"
             ];
-            // Puni nazivi ključeva iz zaliha objekta (moraju se podudarati s backend sortimentiHeader)
-            const sortimentiFull = [
-                "F/L Č", "I Č", "II Č", "III Č", "RD", "TRUPCI Č",
-                "CEL.DUGA", "CEL.CIJEPANA", "ŠKART", "Σ ČETINARI",
-                "F/L L", "I L", "II L", "III L", "TRUPCI L",
-                "OGR.DUGI", "OGR.CIJEPANI", "GULE", "LIŠĆARI", "UKUPNO Č+L"
+            const TOTAL_IDX = new Set([9, 18, 19]);
+            const GRP_END = 9; // Σ ČETINARI — zbirna kolona se nikad ne skriva, pa je desna granica uvijek vidljiva
+            const fmt = v => (v || 0).toFixed(2);
+            const pct = (a, b) => b > 0 ? Math.min(100, Math.max(0, a / b * 100)) : 0;
+            const VRSTE = [
+                ['projekat', '📋 PROJEKAT', 'proj'], ['sjeca', '🪓 SJEČA', 'sjeca'],
+                ['otprema', '🚛 OTPREMA', 'otp'], ['zaliha', '📦 ZALIHA', 'zal']
             ];
+            const dmy = ts => { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear(); };
 
             let html = '';
 
-            sorted.forEach((odjel, index) => {
+            sorted.forEach(odjel => {
                 const info = _szInfo(odjel);
                 const akt = opts.info ? opts.info(odjel) : null;
                 const aktKlasa = akt ? ' sz-card-' + akt.klasa + (akt.klasa === 'ostalo' ? ' sz-ostalo' : '') : '';
-                const statusClass = info.status;
-                const statusIcon = info.ikona;
-                const pozitivnaZaliha = info.zaliha;
-                // Udio otpremljenog u posječenom — vidi se koliko je još na lageru
-                const otpremaPct = (odjel.ukupnoSjeca || 0) > 0
-                    ? Math.min(100, Math.max(0, (odjel.ukupnoOtprema || 0) / odjel.ukupnoSjeca * 100)) : 0;
+                const zaliha = info.zaliha;
+                const proj = odjel.ukupnoProjekat || 0, sjeca = odjel.ukupnoSjeca || 0, otp = odjel.ukupnoOtprema || 0;
+                const sjecaPct = pct(sjeca, proj), otpPct = pct(otp, sjeca);
+
+                // Redovi detaljne tabele (zaliha je korigirana preklasiranjem i razlikama mjerenja — logika neizmijenjena)
+                const redovi = VRSTE.map(([vrsta]) => vrsta === 'zaliha'
+                    ? buildCorrectedZaliha(applyPreklasiranja(odjel.zaliha, odjel.odjel), getRazlikeExclusions(odjel.odjel))
+                    : (odjel[vrsta] || {}));
+                const razlExcl = getRazlikeExclusions(odjel.odjel);
+                // Kolona koja je nula u sva 4 reda (a nije zbirna) se skriva dok se ne klikne "Prikaži sve sortimente"
+                const sortKeys = (stanjeZalihaSortimenti && stanjeZalihaSortimenti.length) ? stanjeZalihaSortimenti : SZ_SORT_FULL;
+                const nula = sortKeys.map((s, i) => !TOTAL_IDX.has(i) && redovi.every(r => !(r[s] || 0)));
+                const colCls = i => (sortimentColClass(sortKeys[i]) || '') + (i === GRP_END ? ' sz-grp-end' : '') + (nula[i] ? ' sz-nula' : '');
 
                 html += `
-                <div class="stanje-zaliha-card ${statusClass}${aktKlasa}" style="margin-bottom: 24px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); overflow: hidden;">
-                    <!-- Card Header -->
-                    <div class="stanje-zaliha-card-header" style="background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); color: white; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <h3 style="margin: 0; font-size: 18px; font-weight: 700; color: white;">${escapeHtml(odjel.odjel)}</h3>
-                            <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.85; color: white;">📍 ${escapeHtml(odjel.radiliste || 'N/A')}${odjel.zadnjaOtprema ? ' &nbsp;|&nbsp; 🚛 ' + escapeHtml(odjel.zadnjaOtprema) : ''}</p>
+                <div class="stanje-zaliha-card ${info.status}${aktKlasa}" data-odjel="${escapeHtml(odjel.odjel)}">
+                    <div class="stanje-zaliha-card-header">
+                        <div class="sz-ch-l">
+                            <h3>${escapeHtml(odjel.odjel)}</h3>
+                            <p>📍 ${escapeHtml(odjel.radiliste || 'N/A')}${odjel.zadnjaOtprema ? ' &nbsp;|&nbsp; 🚛 ' + escapeHtml(odjel.zadnjaOtprema) : ''}</p>
                         </div>
-                        <div style="text-align: right;">
-                            <div style="font-size: 24px; font-weight: 700;">${pozitivnaZaliha.toFixed(2)} m³</div>
-                            <div style="font-size: 12px; opacity: 0.95;">${statusIcon} Zaliha · ${info.naziv}</div>
-                        </div>
-                    </div>
-
-                    <!-- Summary Stats -->
-                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e5e7eb; border-bottom: 1px solid #e5e7eb;">
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">📋 Projekat</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #3b82f6;">${(odjel.ukupnoProjekat || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">🪓 Sječa</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #10b981;">${(odjel.ukupnoSjeca || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">🚛 Otprema</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #f59e0b;">${(odjel.ukupnoOtprema || 0).toFixed(2)}</div>
-                        </div>
-                        <div style="background: white; padding: 12px 16px; text-align: center;">
-                            <div style="font-size: 12px; color: #4b5563; margin-bottom: 4px;">📦 Zaliha</div>
-                            <div style="font-size: 16px; font-weight: 700; color: #059669;">${pozitivnaZaliha.toFixed(2)}</div>
+                        <div class="sz-ch-r">
+                            <div class="sz-big">${fmt(zaliha)} m³</div>
+                            <div class="sz-big-s">${info.ikona} Zaliha · ${info.naziv}</div>
                         </div>
                     </div>
 
-                    ${akt && akt.klasa !== 'nepoznato' ? `<div class="sz-activity sz-activity-${akt.klasa}">${akt.klasa === 'aktivno' ? '🪓 Aktivna sječa · ' : '🕓 '}${escapeHtml(_szAktivnostTekst(akt))}${akt.ts ? ' (' + (d => String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear())(new Date(akt.ts)) + ')' : ''}</div>` : ''}
-
-                    <!-- Otpremljeno / posječeno -->
-                    <div class="sz-progress-row">
-                        <div class="sz-progress-label"><span>Otpremljeno od posječenog</span><span>${otpremaPct.toFixed(0)}%</span></div>
-                        <div class="sz-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${otpremaPct.toFixed(0)}"><span style="width:${otpremaPct.toFixed(1)}%"></span></div>
+                    <div class="sz-stats">
+                        <div><div class="sz-stat-l">📋 Projekat</div><div class="sz-stat-v c-proj">${fmt(proj)}</div></div>
+                        <div><div class="sz-stat-l">🪓 Sječa</div><div class="sz-stat-v c-sjeca">${fmt(sjeca)}</div></div>
+                        <div><div class="sz-stat-l">🚛 Otprema</div><div class="sz-stat-v c-otp">${fmt(otp)}</div></div>
+                        <div><div class="sz-stat-l">📦 Zaliha</div><div class="sz-stat-v c-zal${zaliha < 0 ? ' neg' : ''}">${fmt(zaliha)}</div></div>
                     </div>
 
-                    <!-- Expandable Detail Table -->
-                    <details ${akt && akt.klasa === 'aktivno' ? 'open' : ''} style="border-top: 1px solid #e5e7eb;">
-                        <summary style="padding: 12px 20px; cursor: pointer; font-weight: 600; color: #374151; background: #f9fafb; display: flex; align-items: center; gap: 8px;">
-                            <span style="transition: transform 0.2s;">▶</span> Detaljni prikaz po sortimentima
-                        </summary>
-                        <div style="overflow-x: auto; padding: 16px;">
-                            <table class="stanje-zaliha-table" style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #d1d5db;">
-                                <thead>
-                                    <tr style="background: #1e3a5f;">
-                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: white; border: 1px solid #374151; white-space: nowrap;">VRSTA</th>
-                                        ${sortimentiShort.map((s, i) => {
-                                            const isTotal = i === 9 || i === 18 || i === 19;
-                                            const bgColor = isTotal ? '#2d5a87' : '#1e3a5f';
-                                            return `<th style="padding: 10px 6px; text-align: center; font-weight: 600; color: white; border: 1px solid #374151; white-space: nowrap; background: ${bgColor};">${s}</th>`;
-                                        }).join('')}
-                                    </tr>
-                                </thead>
+                    ${akt && akt.klasa !== 'nepoznato' ? `<div class="sz-activity sz-activity-${akt.klasa}">${akt.klasa === 'aktivno' ? '🪓 Aktivna sječa · ' : '🕓 '}${escapeHtml(_szAktivnostTekst(akt))}${akt.ts ? ' (' + dmy(akt.ts) + ')' : ''}</div>` : ''}
+
+                    <div class="sz-bars">
+                        ${proj > 0 ? `<div class="sz-bar"><div class="sz-progress-label"><span>Posječeno od projekta</span><b>${sjecaPct.toFixed(0)}%</b></div>
+                            <div class="sz-progress sz-p-sjeca" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sjecaPct.toFixed(0)}"><span style="width:${sjecaPct.toFixed(1)}%"></span></div></div>` : ''}
+                        <div class="sz-bar"><div class="sz-progress-label"><span>Otpremljeno od posječenog</span><b>${otpPct.toFixed(0)}%</b></div>
+                            <div class="sz-progress sz-p-otp" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${otpPct.toFixed(0)}"><span style="width:${otpPct.toFixed(1)}%"></span></div></div>
+                    </div>
+
+                    <details ${akt && akt.klasa === 'aktivno' ? 'open' : ''}>
+                        <summary><span class="sz-arrow">▶</span> Detaljni prikaz po sortimentima</summary>
+                        <div class="sz-dt-wrap">
+                            <div class="sz-dt-tools"><button type="button" class="sz-allcols" onclick="szToggleSortimenti(this)">Prikaži sve sortimente</button></div>
+                            <div class="sz-dt-scroll">
+                            <table class="stanje-zaliha-table sz-dt">
+                                <thead><tr>
+                                    <th class="sz-vrsta">VRSTA</th>
+                                    ${sortimentiShort.map((sh, i) => `<th class="${colCls(i)}${TOTAL_IDX.has(i) ? ' is-tot' : ''}">${sh}</th>`).join('')}
+                                </tr></thead>
                                 <tbody>
-                                    ${['projekat', 'sjeca', 'otprema', 'zaliha'].map(vrsta => {
-                                        const labels = { projekat: '📋 PROJEKAT', sjeca: '🪓 SJEČA', otprema: '🚛 OTPREMA', zaliha: '📦 ZALIHA' };
-                                        const rowColors = { projekat: '#eff6ff', sjeca: '#ecfdf5', otprema: '#fffbeb', zaliha: '#faf5ff' };
-                                        const textColors = { projekat: '#1e40af', sjeca: '#065f46', otprema: '#b45309', zaliha: '#7c3aed' };
-                                        const sortimenti = vrsta === 'zaliha'
-                                            ? buildCorrectedZaliha(applyPreklasiranja(odjel.zaliha, odjel.odjel), getRazlikeExclusions(odjel.odjel))
-                                            : (odjel[vrsta] || {});
-
-                                        const razlExcl = vrsta === 'zaliha' ? getRazlikeExclusions(odjel.odjel) : {};
-                                        return `
-                                        <tr style="background: ${rowColors[vrsta]};">
-                                            <td style="padding: 10px 12px; font-weight: 700; color: ${textColors[vrsta]}; white-space: nowrap; border: 1px solid #d1d5db;">${labels[vrsta]}</td>
-                                            ${stanjeZalihaSortimenti.map((s, i) => {
-                                                const value = sortimenti[s] || 0;
-                                                const isTotal = i === 9 || i === 18 || i === 19;
-                                                const isRazlika = vrsta === 'zaliha' && !isTotal && !!razlExcl[s];
-                                                const displayValue = value === 0 ? '-' : value.toFixed(2);
-                                                const cellColor = isRazlika ? '#92400e' : (vrsta === 'zaliha' && value < 0 ? '#dc2626' : '#374151');
-                                                const cellBg = isTotal ? (vrsta === 'zaliha' ? '#e9d5ff' : '#f3e8ff') : (isRazlika ? '#fef9c3' : '');
-                                                return `<td title="${isRazlika ? 'Razlika mjerenja — isključeno iz ukupnog' : ''}" style="padding: 10px 6px; text-align: right; color: ${cellColor}; border: 1px solid #d1d5db; font-weight: ${isTotal ? '700' : '400'}; font-style: ${isRazlika ? 'italic' : 'normal'}; ${cellBg ? 'background:' + cellBg + ';' : ''}">${displayValue}</td>`;
-                                            }).join('')}
-                                        </tr>`;
-                                    }).join('')}
+                                    ${VRSTE.map(([vrsta, label, cls], r) => `
+                                    <tr class="sz-r-${cls}">
+                                        <td class="sz-vrsta">${label}</td>
+                                        ${sortKeys.map((s, i) => {
+                                            const value = redovi[r][s] || 0;
+                                            const isRazlika = vrsta === 'zaliha' && !TOTAL_IDX.has(i) && !!razlExcl[s];
+                                            const klase = [colCls(i), 'num', TOTAL_IDX.has(i) ? 'is-tot' : '', isRazlika ? 'sz-razlika' : '', vrsta === 'zaliha' && value < 0 ? 'neg' : '', value === 0 ? 'zero' : ''].filter(Boolean).join(' ');
+                                            return `<td class="${klase}"${isRazlika ? ' title="Razlika mjerenja — isključeno iz ukupnog"' : ''}>${value === 0 ? '-' : value.toFixed(2)}</td>`;
+                                        }).join('')}
+                                    </tr>`).join('')}
                                 </tbody>
                             </table>
+                            </div>
                         </div>
                     </details>
                 </div>`;
@@ -10307,27 +10113,102 @@ try {
             }
 
             container.innerHTML = html;
+        }
 
-            // Add style for details summary arrow rotation
-            const style = document.createElement('style');
-            style.textContent = `
-                .stanje-zaliha-card details[open] summary span:first-child {
-                    transform: rotate(90deg);
-                }
-                .stanje-zaliha-card.warning .stanje-zaliha-card-header {
-                    background: linear-gradient(135deg, #92400e 0%, #b45309 100%) !important;
-                }
-                .stanje-zaliha-card.success .stanje-zaliha-card-header {
-                    background: linear-gradient(135deg, #065f46 0%, #059669 100%) !important;
-                }
-                .stanje-zaliha-card.danger .stanje-zaliha-card-header {
-                    background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%) !important;
-                }
-            `;
-            if (!document.getElementById('stanje-zaliha-style')) {
-                style.id = 'stanje-zaliha-style';
-                document.head.appendChild(style);
+        // "Prikaži sve sortimente" / "Samo sortimenti s količinom" u detaljnoj tabeli odjela
+        function szToggleSortimenti(btn) {
+            const tbl = btn.closest('.sz-dt-wrap').querySelector('.sz-dt');
+            const sve = tbl.classList.toggle('sz-all');
+            btn.textContent = sve ? 'Samo sortimenti s količinom' : 'Prikaži sve sortimente';
+        }
+
+        // ---- Prikaz "Kartice | Tabela" ----
+        let _szView = (function () { try { return localStorage.getItem('sz_view') === 'table' ? 'table' : 'cards'; } catch (_) { return 'cards'; } })();
+        let _szTblSort = { key: null, dir: -1 };
+
+        function setStanjeZalihaView(v) {
+            _szView = v === 'table' ? 'table' : 'cards';
+            try { localStorage.setItem('sz_view', _szView); } catch (_) {}
+            _szPrimijeniView();
+        }
+
+        function _szPrimijeniView() {
+            const cards = document.getElementById('stanje-zaliha-container');
+            const tbl = document.getElementById('stanje-zaliha-odjeli-tabela');
+            if (cards) cards.style.display = _szView === 'cards' ? '' : 'none';
+            if (tbl) tbl.style.display = _szView === 'table' ? '' : 'none';
+            // Stara "Detaljni prikaz po odjelima" (zbirni sortimenti) duplira novu tabelu — u prikazu Tabela se skriva
+            const stariDetalji = document.getElementById('stanje-zaliha-detalji-section');
+            if (stariDetalji) stariDetalji.style.display = _szView === 'table' ? 'none' : '';
+            const det = document.getElementById('stanje-zaliha-show-details');
+            if (det) det.style.display = _szView === 'cards' ? '' : 'none';
+            document.querySelectorAll('#stanje-zaliha-view .sz-chip').forEach(b => {
+                const on = b.dataset.view === _szView;
+                b.classList.toggle('active', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+
+        function szSortirajTabelu(key, refreshFn) {
+            _szTblSort = { key, dir: _szTblSort.key === key ? -_szTblSort.dir : (key === 'odjel' || key === 'radiliste' ? 1 : -1) };
+            (window[refreshFn || 'filterStanjeZaliha'] || filterStanjeZaliha)();
+        }
+
+        // Klik na red u tabeli otvara karticu odjela s detaljima
+        function szOtvoriKarticu(naziv, containerId) {
+            const posl = containerId === 'poslovodja-stanje-container';
+            if (posl) setPoslovodjaStanjeView('cards'); else setStanjeZalihaView('cards');
+            const card = Array.from(document.querySelectorAll('#' + (containerId || 'stanje-zaliha-container') + ' .stanje-zaliha-card')).find(c => c.dataset.odjel === naziv);
+            if (!card) return;
+            const det = card.querySelector('details'); if (det) det.open = true;
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            card.classList.add('sz-flash');
+            setTimeout(() => card.classList.remove('sz-flash'), 1800);
+        }
+
+        // Kompaktna tabela svih odjela (brzi pregled); isti skup i redoslijed odjela kao kartice
+        function renderStanjeZalihaOdjeliTabela(data, opts) {
+            opts = opts || {};
+            const box = document.getElementById(opts.boxId || 'stanje-zaliha-odjeli-tabela');
+            if (!box) return;
+            box.classList.toggle('sz-collapsed', !!opts.collapsed);
+            if (!data.length) { box.innerHTML = '<div class="sz-empty">Nema odjela za odabrane filtere.</div>'; return; }
+
+            const rows = data.map(o => {
+                const info = _szInfo(o), akt = opts.info ? opts.info(o) : null;
+                const proj = o.ukupnoProjekat || 0, sjeca = o.ukupnoSjeca || 0, otp = o.ukupnoOtprema || 0;
+                return { o, info, akt, odjel: o.odjel || '', radiliste: o.radiliste || '', proj, sjeca, otp, zaliha: info.zaliha,
+                    pSjeca: proj > 0 ? sjeca / proj * 100 : 0, pOtp: sjeca > 0 ? otp / sjeca * 100 : 0,
+                    zSjeca: akt && akt.ts ? akt.ts : (_szZadnjaSjeca(o) || 0), zOtp: _szParseDatum(o.zadnjaOtprema) };
+            });
+            if (_szTblSort.key) {
+                const k = _szTblSort.key, d = _szTblSort.dir;
+                rows.sort((a, b) => (typeof a[k] === 'string'
+                    ? String(a[k]).localeCompare(String(b[k]), 'bs', { numeric: true })
+                    : (a[k] - b[k])) * d);
             }
+            const vidljivi = rows.filter(r => !(opts.collapsed && r.akt && r.akt.klasa === 'ostalo'));
+            const sum = f => vidljivi.reduce((a, r) => a + (r[f] || 0), 0);
+            const f2 = v => (v || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const dmy = ts => { if (!ts) return '-'; const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear(); };
+            const bar = (v, cls) => `<div class="sz-mini"><span class="sz-mini-n">${v.toFixed(0)}%</span><div class="sz-progress sz-p-${cls}"><span style="width:${Math.min(100, Math.max(0, v)).toFixed(1)}%"></span></div></div>`;
+            const cols = [['odjel', 'Odjel', ''], ['radiliste', 'Radilište', ''], ['proj', 'Projekat', 'num'], ['sjeca', 'Sječa', 'num'],
+                ['otp', 'Otprema', 'num'], ['zaliha', 'Zaliha', 'num'], ['pSjeca', 'Posječeno od proj.', ''], ['pOtp', 'Otpremljeno', ''],
+                ['zSjeca', 'Zadnja sječa', 'num'], ['zOtp', 'Zadnja otprema', 'num']];
+            const th = cols.map(([k, l, c]) => `<th class="${c}${_szTblSort.key === k ? ' sorted' : ''}" onclick="szSortirajTabelu('${k}', '${opts.refreshFn || 'filterStanjeZaliha'}')" title="Sortiraj">${l}${_szTblSort.key === k ? (_szTblSort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('');
+
+            box.innerHTML = `<div class="sz-tbl-scroll"><table class="ot-table sz-otbl"><thead><tr>${th}</tr></thead><tbody>` +
+                rows.map(r => `<tr class="sz-tr ${r.akt && r.akt.klasa === 'aktivno' ? 'sz-row-aktivno' : ''}${r.akt && r.akt.klasa === 'ostalo' ? ' sz-row-ostalo' : ''}" onclick="szOtvoriKarticu('${jsAttr(r.o.odjel)}', '${opts.containerId || ''}')">
+                    <td class="ot-first sz-sticky-col">${escapeHtml(r.odjel)}${r.akt && r.akt.klasa === 'aktivno' ? ' <span class="sz-badge">🪓</span>' : ''}</td>
+                    <td>${escapeHtml(r.radiliste)}</td>
+                    <td class="num">${f2(r.proj)}</td><td class="num">${f2(r.sjeca)}</td><td class="num">${f2(r.otp)}</td>
+                    <td class="num sz-z-${r.info.status}"><b>${f2(r.zaliha)}</b></td>
+                    <td>${r.proj > 0 ? bar(r.pSjeca, 'sjeca') : '<span class="zero">-</span>'}</td>
+                    <td>${r.sjeca > 0 ? bar(r.pOtp, 'otp') : '<span class="zero">-</span>'}</td>
+                    <td class="num">${dmy(r.zSjeca)}</td><td class="num">${r.o.zadnjaOtprema ? escapeHtml(r.o.zadnjaOtprema) : '-'}</td>
+                </tr>`).join('') +
+                `<tr class="sum-row"><td class="ot-first">UKUPNO (${vidljivi.length})</td><td></td><td class="num">${f2(sum('proj'))}</td><td class="num">${f2(sum('sjeca'))}</td><td class="num">${f2(sum('otp'))}</td><td class="num">${f2(sum('zaliha'))}</td><td></td><td></td><td></td><td></td></tr>` +
+                `</tbody></table></div>`;
         }
 
         // Osvježi podatke za Stanje Zaliha (briše cache i ponovo učitava)
@@ -12523,6 +12404,14 @@ try {
         // ============================================
         // 📅 RADNICI MJESEČNI IZVJEŠTAJ - Uniformne boje
         // ============================================
+        // ◀ ▶ / "Tekući mjesec" za izvještaje radnika (primač/otpremač): pomjera izbornik mjeseca i učitava prikaz
+        function radnikIzvMjesec(prefix, d, loader) {
+            const sel = document.getElementById(prefix + '-month');
+            if (!sel) return;
+            sel.value = d === 0 ? new Date().getMonth() : Math.min(11, Math.max(0, (parseInt(sel.value, 10) || 0) + d));
+            loader();
+        }
+
         function renderMjesecniByOdjeli(odjeliData, sortimentiNazivi, tablePrefix, year, month) {
             const header = document.getElementById(`${tablePrefix}-header`);
             const body = document.getElementById(`${tablePrefix}-body`);
@@ -12592,6 +12481,8 @@ try {
 
             footerHtml += '</tr>';
             footer.innerHTML = footerHtml;
+            // Granica četinari|lišćari i skrivanje praznih sortimenata (dugme "Prikaži sve sortimente")
+            otSortimentiTabela(body.closest('table'));
         }
 
         // ========== PWA INSTALL PROMPT ==========
