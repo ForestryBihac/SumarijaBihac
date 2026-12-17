@@ -31,6 +31,7 @@
                 'poslovodja-otprema': 'poslovodja-otprema-content',
                 'poslovodja-pregled': 'poslovodja-pregled-content',
                 'poslovodja-izvjestaj-odjeli': 'poslovodja-izvjestaj-odjeli-content',
+                'poslovodja-mjesecni': 'poslovodja-mjesecni-content',
                 'poslovodja-unosi': 'poslovodja-unosi-content',
                 'stanje-zaliha': 'stanje-zaliha-content',
                 'primaci-admin': 'primaci-admin-content',
@@ -230,6 +231,8 @@
                 if (_yr) _yr.value = _cd.getFullYear();
                 if (_mo) _mo.value = _cd.getMonth();
                 loadIzvjestajiPoOdjelima('poslovodja-odjeli', 'poslovodja-izvjestaj-odjeli');
+            } else if (tab === 'poslovodja-mjesecni') {
+                loadPoslovodjaMjesecni();
             } else if (tab === 'poslovodja-unosi') {
                 loadPoslovodjaUnosi();
             } else if (tab === 'izvjestaji') {
@@ -460,6 +463,8 @@
             document.getElementById('kupci-kvartalni-view').classList.add('hidden');
             document.getElementById('kupci-statistika-view').classList.add('hidden');
             document.getElementById('kupci-sortiment-view').classList.add('hidden');
+            const dispV = document.getElementById('kupci-dispozicije-view');
+            if (dispV) dispV.classList.add('hidden');
 
             // Show selected view
             if (view === 'godisnji') {
@@ -478,6 +483,10 @@
             } else if (view === 'statistika-sortiment') {
                 document.getElementById('kupci-sortiment-view').classList.remove('hidden');
                 if (typeof initKupciSortimentControls === 'function') initKupciSortimentControls();
+            } else if (view === 'dispozicije' && dispV) {
+                dispV.classList.remove('hidden');
+                // Periferno: modul i podaci se učitavaju tek pri prvom otvaranju podtaba
+                if (typeof otvoriDispozicije === 'function' && !window._dispLoaded) { window._dispLoaded = true; otvoriDispozicije(false); }
             }
         }
 
@@ -538,6 +547,7 @@
             const tr = table.getElementsByTagName('tr');
 
             for (let i = 1; i < tr.length; i++) {
+                if (tr[i].classList.contains('sum-row')) continue;
                 const td = tr[i].getElementsByTagName('td')[0];
                 if (td) {
                     const txtValue = td.textContent || td.innerText;
@@ -572,6 +582,7 @@
                 c.classList.toggle('active', c.dataset.mode === mode);
                 c.setAttribute('aria-pressed', c.dataset.mode === mode ? 'true' : 'false');
             });
+            if (typeof odjeliFoot === 'function') odjeliFoot('odjeli-table-body', 'odjeli-table-foot');
             const cnt = document.getElementById('odjeli-count');
             if (cnt) cnt.textContent = ukupno ? `Prikazano: ${prikazano} od ${ukupno} odjela` : '';
         }
@@ -694,8 +705,10 @@
             };
 
             const sortedRows = rows.sort((a, b) => {
-                const aValue = a.querySelectorAll('td')[columnIndex].innerText;
-                const bValue = b.querySelectorAll('td')[columnIndex].innerText;
+                const aCell = a.querySelectorAll('td')[columnIndex], bCell = b.querySelectorAll('td')[columnIndex];
+                // data-sort (npr. datum kao yyyymmdd, realizacija kao broj) ima prednost nad prikazanim tekstom
+                const aValue = aCell.dataset.sort !== undefined ? aCell.dataset.sort : aCell.innerText;
+                const bValue = bCell.dataset.sort !== undefined ? bCell.dataset.sort : bCell.innerText;
 
                 const aNum = sortVal(aValue);
                 const bNum = sortVal(bValue);
@@ -717,6 +730,12 @@
 
             // Re-append sorted rows
             sortedRows.forEach(row => tbody.appendChild(row));
+
+            // Strelica ▲/▼ na zaglavlju sortirane kolone (stilizuje CSS preko data-dir)
+            table.querySelectorAll('thead th').forEach((th, i) => {
+                if (i === columnIndex) th.dataset.dir = table.dataset.lastSort === columnIndex.toString() ? 'asc' : 'desc';
+                else delete th.dataset.dir;
+            });
         }
 
 
@@ -844,3 +863,37 @@
         }
 
 
+
+// ---- Prikaz po kupcima: tabela stane na ekran bez vertikalnog skrola ----
+// Gustoća redova (font + padding) se računa iz broja redova i visine ekrana;
+// ispod minimuma (11px font) preostali višak se ipak skrola.
+(function () {
+    function fitTable(t) {
+        if (!t || !t.offsetParent) return;
+        if (t.closest('.disp-sec') ) return; // sekcije po sortimentu: više tabela, ne uklapaju se zajedno
+        const rows = Array.from(t.rows).filter(r => r.offsetParent !== null && !r.classList.contains('disp-det')).length;
+        if (!rows) return;
+        t.style.removeProperty('--kf'); t.style.removeProperty('--kp');
+        const top = t.getBoundingClientRect().top + window.scrollY;
+        const avail = window.innerHeight - Math.min(top, window.innerHeight * 0.45) - 16;
+        const rowH = avail / (rows + 0.5);
+        const font = Math.max(10, Math.min(15, Math.round(rowH * 0.46)));
+        const pad = Math.max(1, Math.min(12, Math.round((rowH - font * 1.3) / 2)));
+        t.style.setProperty('--kf', font + 'px');
+        t.style.setProperty('--kp', pad + 'px');
+    }
+    let tmr = null;
+    function fitAll() {
+        clearTimeout(tmr);
+        tmr = setTimeout(() => {
+            document.querySelectorAll('#kupci-content .kupci-table, #kupci-content .disp-table').forEach(fitTable);
+        }, 60);
+    }
+    window.fitKupciTables = fitAll;
+    window.addEventListener('resize', fitAll);
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#kupci-content')) fitAll(); });
+    document.addEventListener('DOMContentLoaded', () => {
+        const c = document.getElementById('kupci-content');
+        if (c) new MutationObserver(fitAll).observe(c, { childList: true, subtree: true });
+    });
+})();

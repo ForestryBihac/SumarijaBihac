@@ -4,9 +4,18 @@
         // Pri prijavi: ako se prijavljuje DRUGI korisnik od vlasnika keša,
         // obriši sav cache_* (privatnost na dijeljenom uređaju). Isti korisnik
         // zadržava keš — to omogućava pun offline rad i poslije odjave.
-        function _clearForeignCacheOnLogin(username) {
+        // Poslovođe dijele jednog "vlasnika keša": svi vide iste podatke iz iste baze (filtrirane po
+        // radilištima, a keševi zavisni od osobe već nose ime u ključu), pa prebacivanje između njih
+        // ne smije brisati keš i offline podatke.
+        function _cacheOwnerKey(username, tip) {
+            const t = String(tip || '').trim().toLowerCase();
+            return (t === 'poslovodja' || t === 'poslovođa') ? 'grupa:poslovodja' : (username || '');
+        }
+
+        function _clearForeignCacheOnLogin(username, tip) {
+            const ownerKey = _cacheOwnerKey(username, tip);
             const owner = localStorage.getItem('sumarija_cache_owner');
-            const uname = (username || '').toLowerCase();
+            const uname = ownerKey.toLowerCase();
             if (owner && owner.toLowerCase() !== uname) {
                 try {
                     const cacheKeys = [];
@@ -20,7 +29,7 @@
                     console.log(`[LOGIN] Novi korisnik — obrisano ${cacheKeys.length} ključeva prethodnog vlasnika keša`);
                 } catch(e) { console.error('foreign cache clear:', e); }
             }
-            localStorage.setItem('sumarija_cache_owner', username || '');
+            localStorage.setItem('sumarija_cache_owner', ownerKey);
         }
 
         // Isto za IndexedDB: primke/otpreme (delta sync + veliki keš prikazi) i
@@ -87,7 +96,8 @@
                 if (data.success) {
                     currentUser = data;
                     currentPassword = password;
-                    _clearForeignCacheOnLogin(data.username || username);
+                    _clearForeignCacheOnLogin(data.username || username, data.type);
+                    if (typeof saveProfil === 'function') saveProfil(data, password);
                     localStorage.setItem('sumarija_user', JSON.stringify(data));
                     localStorage.setItem('sumarija_pass', password);
                     // Offline snapshot — preživljava odjavu, omogućava offline prijavu
@@ -129,10 +139,14 @@
                 let offlineOk = false;
                 try {
                     const snapRaw = localStorage.getItem('sumarija_offline_auth');
-                    if (snapRaw) {
-                        const snap = JSON.parse(snapRaw);
-                        if (snap && snap.pass === password &&
-                            (snap.username || '').toLowerCase() === username.toLowerCase() && snap.user) {
+                    let snap = snapRaw ? JSON.parse(snapRaw) : null;
+                    if (!(snap && snap.pass === password && (snap.username || '').toLowerCase() === username.toLowerCase() && snap.user)) {
+                        // Poslovođe sa sačuvanim profilom (desktop) mogu se prijaviti offline i kad nisu zadnji korisnik
+                        const prof = typeof findProfil === 'function' ? findProfil(username, password) : null;
+                        snap = prof ? { username: prof.username, pass: prof.pass, user: prof.user } : null;
+                    }
+                    if (snap) {
+                        if (snap.pass === password) {
                             currentUser = snap.user;
                             currentPassword = password;
                             localStorage.setItem('sumarija_user', JSON.stringify(snap.user));
@@ -199,6 +213,7 @@
         function showApp() {
             document.getElementById('login-screen').classList.add('hidden');
             document.getElementById('app-screen').classList.remove('hidden');
+            document.body.classList.remove('login-active'); // tamna pozadina važi samo za login
             if (typeof setAppViewport === 'function') setAppViewport();
             _migrateAnonStorage(currentUser && currentUser.username);
 
@@ -217,6 +232,7 @@
                     }
                 }).catch(() => {});
             }
+            if (typeof osvjeziMeniProfila === 'function') osvjeziMeniProfila();
             document.getElementById('user-name').textContent = currentUser.fullName;
             document.getElementById('user-role').textContent = _prikaziUloga(currentUser);
             var _avatarEl = document.getElementById('user-avatar');
@@ -260,9 +276,9 @@
                 tabsConfig = [
                     { id: 'otpremac-personal', icon: '🚛', label: 'Pregled otpreme', active: true },
                     { id: 'izvjestaji-otpremac', icon: '📋', label: 'Izvještaji' },
-                    { id: 'otpremac-mapa', icon: '🗺️', label: 'Karta' },
                     { id: 'otpremac-godisnji', icon: '📅', label: 'Godišnji prikaz' },
                     { id: 'otpremac-odjeli', icon: '🏭', label: 'Prikaz po odjelima' },
+                    { id: 'otpremac-mapa', icon: '🗺️', label: 'Karta' },
                     { id: 'sihtarica-otpremac', icon: '🗓️', label: 'Šihtarica' },
                     { id: 'kubikator', icon: '📐', label: 'Kubikator' },
                     { id: 'add-otprema', icon: '➕', label: 'Dodaj otpremu' },
@@ -270,7 +286,7 @@
                 ];
             } else if (userType === 'operativa') {
                 tabsConfig = [
-                    { id: 'dashboard', icon: '🌲', label: 'Šumarija Krupa', active: true },
+                    { id: 'dashboard', icon: '🌲', label: 'Šumarija Bihać', active: true },
                     { id: 'kupci', icon: '📦', label: 'Kupci' },
                     { id: 'mjesecni-sortimenti', icon: '📅', label: 'Mjesečni pregled' },
                     { id: 'izvjestaji', icon: '📋', label: 'Izvještaji' }
@@ -289,17 +305,19 @@
                 tabsConfig = [
                     { id: 'poslovodja-sjeca', icon: '🪓', label: 'SJEČA', active: true },
                     { id: 'poslovodja-otprema', icon: '🚛', label: 'OTPREMA' },
+                    { id: 'izvjestaji', icon: '📋', label: 'Izvještaji' },
+                    { id: 'poslovodja-izvjestaj-odjeli', icon: '🏭', label: 'Izvještaj po odjelima' },
+                    { id: 'poslovodja-mjesecni', icon: '📆', label: 'Mjesečni izvještaj' },
                     { id: 'poslovodja-aktivni', icon: '🪓', label: 'Aktivni odjeli' },
                     { id: 'poslovodja-stanje', icon: '📦', label: 'Stanje zaliha' },
                     { id: 'poslovodja-mapa', icon: '🗺️', label: 'Karta' },
-                    { id: 'izvjestaji', icon: '📋', label: 'Izvještaji' },
                     { id: 'poslovodja-pregled', icon: '📑', label: 'PREGLED' },
-                    { id: 'poslovodja-izvjestaj-odjeli', icon: '🏭', label: 'Izvještaj po odjelima' },
                     { id: 'poslovodja-unosi', icon: '📝', label: 'Dodani unosi', hasBadge: true }
                 ];
             } else if (userType === 'admin') {
+                { const dt = document.getElementById('kupci-disp-tab'); if (dt && window.SUMARIJA_CONFIG && window.SUMARIJA_CONFIG.DISPOZICIJE_PROJECT) dt.classList.remove('hidden'); }
                 tabsConfig = [
-                    { id: 'dashboard', icon: '🌲', label: 'Šumarija Krupa', active: true },
+                    { id: 'dashboard', icon: '🌲', label: 'Šumarija Bihać', active: true },
                     { id: 'kupci', icon: '🏢', label: 'Prikaz po kupcima' },
                     { id: 'stanje-zaliha', icon: '📦', label: 'Stanje Zaliha' },
                     { id: 'mjesecni-sortimenti', icon: '📅', label: 'Sječa/otprema' },
@@ -563,6 +581,7 @@
             localStorage.removeItem('sumarija_pass');
             document.getElementById('login-screen').classList.remove('hidden');
             document.getElementById('app-screen').classList.add('hidden');
+            document.body.classList.add('login-active');
             if (typeof setLoginViewport === 'function') setLoginViewport();
 
             // Hide all content panels (safe - won't crash if element missing)
@@ -579,7 +598,7 @@
                 'poslovodja-stanje-content',
                 'poslovodja-aktivni-content',
                 'poslovodja-sjeca-content', 'poslovodja-otprema-content',
-                'poslovodja-pregled-content', 'poslovodja-izvjestaj-odjeli-content', 'poslovodja-unosi-content',
+                'poslovodja-pregled-content', 'poslovodja-izvjestaj-odjeli-content', 'poslovodja-mjesecni-content', 'poslovodja-unosi-content',
                 'izvjestaji-content', 'izvjestaji-primac-content', 'izvjestaji-otpremac-content',
                 'mjesecni-sortimenti-content', 'stanje-odjela-admin-content',
                 'dinamika-content', 'kubikator-content', 'stanje-zaliha-content',
@@ -595,6 +614,7 @@
             document.body.classList.remove('kubikator-fullscreen');
 
             document.getElementById('loading-screen').classList.remove('hidden');
+            if (typeof renderBrzaPrijava === 'function') renderBrzaPrijava();
         }
 
         // Load initial data based on user type (OPTIMIZED - lazy loading)

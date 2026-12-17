@@ -86,7 +86,11 @@
         };
     });
 
+    // Firestore projekat za 'Stanje dispozicija' (prazno = modul isključen).
+    var DISPOZICIJE_PROJECT = '';
+
     window.SUMARIJA_CONFIG = {
+        DISPOZICIJE_PROJECT: DISPOZICIJE_PROJECT,
         NAZIV_PUNI: NAZIV_PUNI,
         NAZIV_KRATKI: NAZIV_KRATKI,
         LOKACIJA: LOKACIJA,
