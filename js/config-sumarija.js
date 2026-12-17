@@ -32,11 +32,23 @@
     // ---- 3. GOSPODARSKE JEDINICE ----
     // Nazivi se MORAJU tačno poklapati sa property "gj" u data/odjeli.geojson,
     // inače se sječa ne poveže sa poligonom na mapi.
-    var GJ_LIST = [];   // TODO: nazivi gospodarskih jedinica (isti kao 'gj' u data/odjeli.geojson)
+    var GJ_LIST = ['Plješevica', 'Hrgar', 'Risovac Bihać', 'Risovac Krupa', 'Uilica', 'Osječenica Kulen Vakuf'];
     var GJ_COLOR = {
+        'Plješevica': '#0e7490',
+        'Hrgar': '#15803d',
+        'Risovac Bihać': '#1d4ed8',
+        'Risovac Krupa': '#7c2d12',
+        'Uilica': '#a21caf',
+        'Osječenica Kulen Vakuf': '#b45309',
         'Slučajni užici': '#7c3aed'
     };
     var GJ_BG = {
+        'Plješevica': '#ecfeff',
+        'Hrgar': '#f0fdf4',
+        'Risovac Bihać': '#eff6ff',
+        'Risovac Krupa': '#fff7ed',
+        'Uilica': '#fdf4ff',
+        'Osječenica Kulen Vakuf': '#fffbeb',
         'Slučajni užici': '#f5f3ff'
     };
 
