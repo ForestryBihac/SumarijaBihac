@@ -101,7 +101,11 @@
     // Firestore projekat za 'Stanje dispozicija' (prazno = modul isključen).
     var DISPOZICIJE_PROJECT = '';
 
+    // Kome se prikazuje nova početna: ['*'] = svima, ili lista punih imena korisnika.
+    var POCETNA_V2_KORISNICI = ['*'];
+
     window.SUMARIJA_CONFIG = {
+        POCETNA_V2_KORISNICI: POCETNA_V2_KORISNICI,
         DISPOZICIJE_PROJECT: DISPOZICIJE_PROJECT,
         NAZIV_PUNI: NAZIV_PUNI,
         NAZIV_KRATKI: NAZIV_KRATKI,

@@ -4,7 +4,7 @@
 // detaljne tabele sklopive. Svaka greška ovdje ostavlja stari prikaz netaknut.
 (function () {
   'use strict';
-  const TARGET = 'tehnolog za gazdovanje sumama';
+  
   const OPEN_KEY = 'pv2_open';
   const MJ = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'August', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'];
   const DANI = ['NED', 'PON', 'UTO', 'SRI', 'ČET', 'PET', 'SUB'];
@@ -26,7 +26,11 @@
   };
 
   function isOn() {
-    try { return typeof currentUser !== 'undefined' && !!currentUser && norm(currentUser.fullName) === TARGET; }
+    try {
+      if (typeof currentUser === 'undefined' || !currentUser) return false;
+      const cfg = (window.SUMARIJA_CONFIG && window.SUMARIJA_CONFIG.POCETNA_V2_KORISNICI) || ['*'];
+      return cfg.indexOf('*') !== -1 || cfg.map(norm).indexOf(norm(currentUser.fullName)) !== -1;
+    }
     catch (_) { return false; }
   }
 
